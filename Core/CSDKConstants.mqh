@@ -36,6 +36,11 @@
 //+------------------------------------------------------------------+
 //| SDK Version                                                       |
 //+------------------------------------------------------------------+
+// v1.4.5 (2026-12-04) — the end-of-session contract (trade-feature-wave-1).
+//   robot-end sends final_stats computed from the session's closed trades,
+//   carries the shutdown detail in final_stats.shutdown_reason and a typed
+//   reason code; terminate("<text>") keeps working as normal_shutdown.
+//   Additive: MIN_REQUIRED_SDK_VERSION unchanged.
 // v1.4.4 (2026-10-13) — a malformed 200 reply no longer stops the program.
 //   start_session(), refresh_token() and the heartbeat send read a 200
 //   reply through JSON nodes that are NULL when its body does not parse
@@ -219,7 +224,7 @@
 //   Required minimum version for products that must run in MT4/MT5
 //   Strategy Tester. Older SDKs don't have TMR_IsInTester() or the
 //   init_common tester gate.
-#define TMKR_SDK_VERSION "1.4.4"
+#define TMKR_SDK_VERSION "1.4.5"
 #define TMKR_UUID_LENGTH 36  // Standard UUID format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
 //+------------------------------------------------------------------+
