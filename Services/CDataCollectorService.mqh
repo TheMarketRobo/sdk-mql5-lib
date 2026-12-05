@@ -45,6 +45,7 @@ private:
     string get_account_trade_mode_string(int tmkr_mode);
     string get_account_margin_so_mode_string(int tmkr_mode);
     string get_account_margin_mode_string(int tmkr_mode);
+    int    position_slot(const long &tmkr_ids[], int tmkr_count, long tmkr_id);
 
 public:
     CTMKR_DataCollectorService();
@@ -419,16 +420,34 @@ void CTMKR_DataCollectorService::add_json_double(CTMKR_JAVal* json, string tmkr_
 }
 
 //+------------------------------------------------------------------+
-//| A session's own trades, counted into its final stats              |
-//| (POST /robot/end, final_stats). A deal belongs to the session     |
-//| when it carries the robot's magic number and happened at or after |
-//| the session started (server time). total_trades counts the exit   |
-//| deals (MQL5: DEAL_ENTRY_OUT, _INOUT, _OUT_BY; MQL4: closed market  |
-//| orders); a trade's net is profit + swap + commission. total_pnl   |
-//| is the net of every session deal (an MQL5 entry deal carries its  |
-//| commission), and max_drawdown the deepest fall of that running    |
-//| total below its peak, in time order. An indicator (magic 0) or a  |
-//| session that never started counts no trades.                       |
+//| The slot of position tmkr_id among the first tmkr_count ids, or  |
+//| -1. Searched from the newest: a position closes soon after it    |
+//| opens in most sessions, so the search is short.                  |
+//+------------------------------------------------------------------+
+int CTMKR_DataCollectorService::position_slot(const long &tmkr_ids[], int tmkr_count, long tmkr_id)
+{
+    for(int tmkr_k = tmkr_count - 1; tmkr_k >= 0; tmkr_k--)
+        if(tmkr_ids[tmkr_k] == tmkr_id) return tmkr_k;
+    return -1;
+}
+
+//+------------------------------------------------------------------+
+//| A session's own trades, counted into its final stats             |
+//| (POST /robot/end, final_stats). A deal belongs to the session    |
+//| when it carries the robot's magic number and happened at or after|
+//| the session started (server time). total_trades counts the exit  |
+//| deals (MQL5: DEAL_ENTRY_OUT, _INOUT, _OUT_BY; MQL4: closed market|
+//| orders). A deal's net is profit + swap + commission, plus the fee|
+//| on MQL5 (DEAL_FEE). A trade wins or loses by its result: on MQL5 |
+//| its exit deal's net plus its share, by volume, of the commission |
+//| and fee its position paid on entry (a reversal pays both sides in|
+//| its own deal); an MQL4 order's commission covers both sides      |
+//| (sdk-mql5-lib #30). total_pnl is the net of every session deal,  |
+//| and max_drawdown the deepest fall of that running total below its|
+//| peak, in time order. MQL4 reads the closed orders the terminal's |
+//| account history holds, so an order outside the period that tab   |
+//| shows is not counted. An indicator (magic 0) or a session that   |
+//| never started counts no trades.                                  |
 //+------------------------------------------------------------------+
 void CTMKR_DataCollectorService::collect_session_stats(CTMKR_FinalStats* tmkr_stats, long tmkr_magic,
                                                         datetime tmkr_started_at)
@@ -456,6 +475,40 @@ void CTMKR_DataCollectorService::collect_session_stats(CTMKR_FinalStats* tmkr_st
     if(HistorySelect(tmkr_started_at, tmkr_now + 3600))
     {
         int tmkr_deals = HistoryDealsTotal();
+        // What each position paid on entry (commission + fee) and its entry volume, read before any
+        // exit: the history list is not guaranteed to be in time order (sdk-mql5-lib #30).
+        long   tmkr_pos_ids[];
+        double tmkr_pos_costs[];
+        double tmkr_pos_volumes[];
+        int    tmkr_positions = 0;
+        for(int tmkr_i = 0; tmkr_i < tmkr_deals; tmkr_i++)
+        {
+            ulong tmkr_ticket = HistoryDealGetTicket(tmkr_i);
+            if(tmkr_ticket == 0) continue;
+            if(HistoryDealGetInteger(tmkr_ticket, DEAL_MAGIC) != tmkr_magic) continue;
+            if(HistoryDealGetInteger(tmkr_ticket, DEAL_ENTRY) != DEAL_ENTRY_IN) continue;
+            long tmkr_type = HistoryDealGetInteger(tmkr_ticket, DEAL_TYPE);
+            if(tmkr_type != DEAL_TYPE_BUY && tmkr_type != DEAL_TYPE_SELL) continue;
+
+            long tmkr_position = HistoryDealGetInteger(tmkr_ticket, DEAL_POSITION_ID);
+            int  tmkr_slot     = position_slot(tmkr_pos_ids, tmkr_positions, tmkr_position);
+            if(tmkr_slot < 0)
+            {
+                if(tmkr_positions >= tmkr_max_rows) continue;
+                tmkr_slot = tmkr_positions;
+                tmkr_positions++;
+                ArrayResize(tmkr_pos_ids, tmkr_positions, 256);
+                ArrayResize(tmkr_pos_costs, tmkr_positions, 256);
+                ArrayResize(tmkr_pos_volumes, tmkr_positions, 256);
+                tmkr_pos_ids[tmkr_slot]     = tmkr_position;
+                tmkr_pos_costs[tmkr_slot]   = 0.0;
+                tmkr_pos_volumes[tmkr_slot] = 0.0;
+            }
+            tmkr_pos_costs[tmkr_slot]   += HistoryDealGetDouble(tmkr_ticket, DEAL_COMMISSION)
+                                         + HistoryDealGetDouble(tmkr_ticket, DEAL_FEE);
+            tmkr_pos_volumes[tmkr_slot] += HistoryDealGetDouble(tmkr_ticket, DEAL_VOLUME);
+        }
+
         for(int tmkr_i = 0; tmkr_i < tmkr_deals; tmkr_i++)
         {
             ulong tmkr_ticket = HistoryDealGetTicket(tmkr_i);
@@ -466,7 +519,8 @@ void CTMKR_DataCollectorService::collect_session_stats(CTMKR_FinalStats* tmkr_st
 
             double tmkr_net = HistoryDealGetDouble(tmkr_ticket, DEAL_PROFIT)
                             + HistoryDealGetDouble(tmkr_ticket, DEAL_SWAP)
-                            + HistoryDealGetDouble(tmkr_ticket, DEAL_COMMISSION);
+                            + HistoryDealGetDouble(tmkr_ticket, DEAL_COMMISSION)
+                            + HistoryDealGetDouble(tmkr_ticket, DEAL_FEE);
             tmkr_pnl += tmkr_net;
             if(tmkr_rows < tmkr_max_rows)
             {
@@ -481,8 +535,22 @@ void CTMKR_DataCollectorService::collect_session_stats(CTMKR_FinalStats* tmkr_st
             if(tmkr_entry != DEAL_ENTRY_OUT && tmkr_entry != DEAL_ENTRY_INOUT && tmkr_entry != DEAL_ENTRY_OUT_BY)
                 continue;
             tmkr_closed++;
-            if(tmkr_net > 0.0) tmkr_won++;
-            else if(tmkr_net < 0.0) tmkr_lost++;
+            // The trade's result: this exit's net plus its volume's share of what the position paid
+            // on entry. A reversal (INOUT) pays both sides in its own deal.
+            double tmkr_result = tmkr_net;
+            if(tmkr_entry != DEAL_ENTRY_INOUT)
+            {
+                int tmkr_slot = position_slot(tmkr_pos_ids, tmkr_positions,
+                                              HistoryDealGetInteger(tmkr_ticket, DEAL_POSITION_ID));
+                if(tmkr_slot >= 0 && tmkr_pos_volumes[tmkr_slot] > 0.0)
+                {
+                    double tmkr_share = HistoryDealGetDouble(tmkr_ticket, DEAL_VOLUME) / tmkr_pos_volumes[tmkr_slot];
+                    if(tmkr_share > 1.0) tmkr_share = 1.0;
+                    tmkr_result += tmkr_pos_costs[tmkr_slot] * tmkr_share;
+                }
+            }
+            if(tmkr_result > 0.0) tmkr_won++;
+            else if(tmkr_result < 0.0) tmkr_lost++;
         }
     }
 #endif
