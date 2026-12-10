@@ -86,7 +86,8 @@
  * For the final product delivered to customers, the programmer MUST set the log level to SDK_LOG_ERROR
  * (errors only). Use higher verbosity (e.g. SDK_LOG_ALL) only during development. Set via
  * SDKSetLogLevel(SDK_LOG_ERROR) or set_log_level(SDK_LOG_ERROR) before on_init(), or expose an input
- * with default SDK_LOG_ERROR.
+ * with default SDK_LOG_ERROR. Since v1.5.0 SDK_LOG_ERROR is also the default, so a product that sets
+ * nothing is quiet; full verbosity is opted into with SDKSetLogLevel(SDK_LOG_ALL).
  *
  * ## Backwards Compatibility
  * CTheMarketRobo_Bot_Base is still available as a typedef alias for CTheMarketRobo_Base.

@@ -15,14 +15,17 @@
 //+------------------------------------------------------------------+
 //| Global SDK Log Level                                              |
 //|                                                                    |
-//| Defaults to SDK_LOG_ALL (full verbosity) for development.         |
-//| For the FINAL PRODUCT the programmer MUST set the level to        |
-//| SDK_LOG_ERROR (errors only). Set via:                             |
-//|   SDKSetLogLevel(SDK_LOG_ERROR);   or                              |
-//|   myRobot.set_log_level(SDK_LOG_ERROR);   before on_init(),       |
-//| or use an input with default SDK_LOG_ERROR.                       |
+//| Defaults to SDK_LOG_ERROR (errors only) since SDK v1.5.0, so a     |
+//| product that never sets a level stays quiet in the customer's     |
+//| Experts log. Until v1.5.0 the default was SDK_LOG_ALL and every   |
+//| product had to lower it by hand; one that forgot printed its      |
+//| whole debug trace on every customer terminal.                     |
+//| Full verbosity is a development opt-in, set before on_init():     |
+//|   SDKSetLogLevel(SDK_LOG_ALL);   or                                |
+//|   myRobot.set_log_level(SDK_LOG_ALL);                              |
+//| or an input whose default is SDK_LOG_ERROR. Errors always print.  |
 //+------------------------------------------------------------------+
-ENUM_TMKR_LOG_LEVEL g_sdk_log_level = TMKR_LOG_ALL;
+ENUM_TMKR_LOG_LEVEL g_sdk_log_level = TMKR_LOG_ERROR;
 
 //+------------------------------------------------------------------+
 //| Level-check helpers                                               |

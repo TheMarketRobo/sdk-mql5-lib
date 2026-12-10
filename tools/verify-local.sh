@@ -46,6 +46,11 @@
 #   |                 | A structural read of the headers: no MQL compiler or terminal   |
 #   |                 | runs on a laptop or a runner. Local-only because it is not a    |
 #   |                 | ci.yml job; promoting it joins required-checks `needs:`.        |
+#   | sdk-identity    | tools/test-sdk-identity.sh (SDK v1.5.0): one version — the      |
+#   |                 | define is the only place it is written, the WinINet user agent  |
+#   |                 | and /robot/start's "sdk_version" read it; a started robot shows |
+#   |                 | MAGIC_NUMBER_IN_USE as a user error; the default log level is   |
+#   |                 | TMKR_LOG_ERROR. Structural, local-only, like final-stats.       |
 #
 # One Δ no local mirror can close, in the other direction from the wrapper's: the
 # wrapper runs the same two source gates over the union of both trees, at the sha its
@@ -202,6 +207,11 @@ gate_workflow_lint() { bash "$ROOT/tools/lint-workflows.sh"; }
 gate_final_stats() { bash "$ROOT/tools/test-final-stats.sh"; }
 
 # ---------------------------------------------------------------------------
+# sdk-identity — one version, the start warning, the quiet default. LOCAL-ONLY.
+# ---------------------------------------------------------------------------
+gate_sdk_identity() { bash "$ROOT/tools/test-sdk-identity.sh"; }
+
+# ---------------------------------------------------------------------------
 # Runner — run ALL gates, summarize, exit non-zero on any failure
 # ---------------------------------------------------------------------------
 OVERALL=0
@@ -233,6 +243,7 @@ run_gate "commitlint"       gate_commitlint
 run_gate "commit-msg-hook"  gate_commit_msg_hook
 run_gate "workflow-lint"    gate_workflow_lint
 run_gate "final-stats"      gate_final_stats
+run_gate "sdk-identity"     gate_sdk_identity
 
 printf '\n=== verify-local summary (required-checks mirror + local-only gates) ===\n%s' "$SUMMARY"
 printf '  NOTE = the gate ran but had nothing to examine (never counted as a pass).\n'
