@@ -36,6 +36,24 @@
 //+------------------------------------------------------------------+
 //| SDK Version                                                       |
 //+------------------------------------------------------------------+
+// v1.5.0 (2026-12-10) — one version, a shared magic number shown, quiet by
+//   default.
+//   - The version is this define and nothing else: the WinINet user agent
+//     said "TheMarketRoboSDK/1.0" whatever the SDK was, and now reads
+//     TMKR_SDK_VERSION; /robot/start sends it as top-level "sdk_version"
+//     (never inside static_fields, whose schema takes no new keys). The
+//     wrapper's gate-sdk-version-consistency.sh refuses a literal version
+//     string anywhere in Services/.
+//   - A started robot shows the server's MAGIC_NUMBER_IN_USE start warning
+//     ("warnings" in the 200 reply: another live robot on the same trading
+//     account uses this magic number on a shared symbol) as a user error.
+//     The session still starts; an absent field is ignored, and a warning
+//     code this SDK does not know is logged at warning level, never alerted.
+//   - Behaviour change: the SDK's default log level is SDK_LOG_ERROR (was
+//     SDK_LOG_ALL), so a product that never sets one no longer prints its
+//     request and response bodies into the customer's Experts log. Full
+//     verbosity is a development opt-in: SDKSetLogLevel(SDK_LOG_ALL).
+//   Additive on the wire: MIN_REQUIRED_SDK_VERSION unchanged.
 // v1.4.5 (2026-12-04) — the end-of-session contract (trade-feature-wave-1).
 //   robot-end sends final_stats computed from the session's closed trades,
 //   carries the shutdown detail in final_stats.shutdown_reason and a typed
@@ -224,7 +242,7 @@
 //   Required minimum version for products that must run in MT4/MT5
 //   Strategy Tester. Older SDKs don't have TMR_IsInTester() or the
 //   init_common tester gate.
-#define TMKR_SDK_VERSION "1.4.5"
+#define TMKR_SDK_VERSION "1.5.0"
 #define TMKR_UUID_LENGTH 36  // Standard UUID format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
 //+------------------------------------------------------------------+
@@ -419,7 +437,9 @@ enum ENUM_TMKR_START_REFUSAL
  * SDK_LOG_ERROR for the final product delivered to customers. Use
  * SDK_LOG_ALL, SDK_LOG_INFO, or SDK_LOG_WARNING only during development.
  * Set via input (e.g. input ENUM_SDK_LOG_LEVEL InpLogLevel = SDK_LOG_ERROR)
- * or SDKSetLogLevel(SDK_LOG_ERROR) before on_init().
+ * or SDKSetLogLevel(SDK_LOG_ERROR) before on_init(). Since v1.5.0
+ * SDK_LOG_ERROR is also the default, so a product that sets nothing is
+ * quiet; setting it explicitly keeps a product quiet on older SDKs too.
  */
 enum ENUM_TMKR_LOG_LEVEL
 {
