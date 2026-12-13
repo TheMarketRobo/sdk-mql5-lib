@@ -19,7 +19,11 @@
 #      the data collector's collect_session_stats() before end_session(), and that method
 #      counts, per dialect, the session's exit deals (MQL5) or closed market orders (MQL4)
 #      carrying the robot's magic number, into the one variable set_total_trades() reads;
-#   5. both ways a session begins (start_session, resume_session) record its start time.
+#   5. both ways a session begins (start_session, resume_session) record its start time;
+#   6. a trade is won or lost on its whole result (sdk-mql5-lib #30): on MQL5 a deal's net
+#      adds the fee (DEAL_FEE), and an exit is judged on its net plus its volume's share of
+#      the commission and fee its position paid on entry; on MQL4 an order's commission
+#      already covers both sides, so the order's net is the result.
 #
 # Local-only: tools/verify-local.sh runs it and labels it so. Exit 0 = pass, 1 = fail.
 
@@ -138,6 +142,36 @@ for fn in ("start_session", "resume_session"):
     b = body(session, rf"bool\s+CTMKR_SessionManager::{fn}\s*\(") or ""
     check(re.search(r"m_session_started_at\s*=\s*TimeCurrent\(\)", b) is not None,
           f"{fn} records the session's start (server time)")
+
+print("6. a trade is won or lost on its whole result")
+deal_net = re.search(r"double\s+(\w+)\s*=\s*(HistoryDealGetDouble\([^;]*DEAL_PROFIT[^;]*);", mql5)
+check(deal_net is not None and all(f"DEAL_{k}" in deal_net.group(2) for k in ("SWAP", "COMMISSION", "FEE")),
+      "MQL5's deal net is profit + swap + commission + fee (DEAL_FEE)")
+net5 = deal_net.group(1) if deal_net else "\x00"
+check(re.search(r"\+=\s*HistoryDealGetDouble\(\s*\w+\s*,\s*DEAL_COMMISSION\s*\)\s*"
+                r"\+\s*HistoryDealGetDouble\(\s*\w+\s*,\s*DEAL_FEE\s*\)", mql5) is not None
+      and all(t in mql5 for t in ("DEAL_ENTRY_IN", "DEAL_POSITION_ID", "DEAL_VOLUME")),
+      "MQL5 gathers each position's entry commission + fee and entry volume by DEAL_POSITION_ID")
+
+
+def judged(text):
+    """The variable a dialect's `if(x > 0) won++` reads, and the counter it bumps."""
+    m = re.search(r"if\(\s*(\w+)\s*>\s*0(?:\.0)?\s*\)\s*(\w+)\+\+", text)
+    return (m.group(1), m.group(2)) if m else ("\x00", "\x00")
+
+
+won_counter = (re.findall(r"set_winning_trades\(\s*(\w+)\s*\)", collect) or ["\x01"])[0]
+lost_counter = (re.findall(r"set_losing_trades\(\s*(\w+)\s*\)", collect) or ["\x01"])[0]
+result5, won5 = judged(mql5)
+check(won5 == won_counter and re.search(rf"\b{result5}\s*<\s*0(?:\.0)?\s*\)\s*{lost_counter}\+\+", mql5) is not None,
+      f"MQL5 counts won/lost into the values set_winning_trades()/set_losing_trades() send ({won5}, {lost_counter})")
+check(result5 != net5 and re.search(rf"\b{result5}\s*=\s*{net5}\s*;", mql5) is not None
+      and re.search(rf"\b{result5}\s*\+=", mql5) is not None,
+      f"MQL5 judges an exit on `{result5}`: its net (`{net5}`) plus the entry's share, not the raw net")
+order_net = re.search(r"double\s+(\w+)\s*=\s*OrderProfit\(\)\s*\+\s*OrderSwap\(\)\s*\+\s*OrderCommission\(\)", mql4)
+result4, won4 = judged(mql4)
+check(order_net is not None and result4 == order_net.group(1) and won4 == won_counter,
+      "MQL4 judges an order on profit + swap + commission (its commission covers both sides)")
 
 if failures:
     print(f"T-55b: FAIL — {len(failures)} check(s) failed")

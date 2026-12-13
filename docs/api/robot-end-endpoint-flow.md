@@ -67,12 +67,22 @@ the robot's magic number, at or after the session started (server time, recorded
 
 - `total_trades`: the exit deals (MQL5 `DEAL_ENTRY_OUT`, `DEAL_ENTRY_INOUT`, `DEAL_ENTRY_OUT_BY`);
   on MQL4, the closed market orders (`OP_BUY`, `OP_SELL`).
-- `winning_trades` / `losing_trades`: those whose net (profit + swap + commission) is above / below 0.
-- `total_pnl`: the net of every session deal, an MQL5 entry deal's commission included.
+- `winning_trades` / `losing_trades`: those whose result is above / below 0. A deal's net is profit +
+  swap + commission, plus the fee on MQL5 (`DEAL_FEE`). On MQL5 a trade's result is its exit deal's net
+  plus its share, by volume, of the commission and fee its position paid on entry; a reversal
+  (`DEAL_ENTRY_INOUT`) pays both sides in its own deal. An MQL4 order's commission already covers both
+  sides. (sdk-mql5-lib #30. Before it, the entry's costs were left out of the judgement, so a trade
+  whose exit profit did not cover its commission counted as won, and the MQL5 net left out the fee.)
+- `total_pnl`: the net of every session deal, an MQL5 entry deal's commission and fee included.
 - `max_drawdown`: the deepest fall of that running total below its peak, in time order.
 - `session_duration_minutes`: whole minutes since the session started. An indicator that resumed
   its session after a reinit counts from the resume.
 - An indicator (no magic number) reports no trades, only the duration.
+- **MQL4 counts what the terminal's account history holds.** `OrdersHistoryTotal()` lists only the closed
+  orders the Account History tab is set to show (today, the last three days, the last month, all
+  history, or a custom period), so on MT4 an order outside that period is not in the report. Set the
+  tab to cover the session when the counts matter. MQL5 selects the session's deals by time
+  (`HistorySelect`) and has no such limit.
 
 ## Server Processing Flow
 
