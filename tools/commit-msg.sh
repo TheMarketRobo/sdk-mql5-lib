@@ -17,9 +17,9 @@
 # ── WHY IT IS NOT `npx commitlint` ───────────────────────────────────────────────────
 # Three of the eleven repos have no node toolchain at all, and an `npx` install inside a
 # hook is a network round-trip on every commit. So the FAST path is pure bash — it
-# catches the two rules that actually break this fleet (type-enum, body line length) in
-# milliseconds — and the FULL commitlint still runs in CI and in `verify:local`. A hook
-# is fast feedback, never the gate.
+# catches the rules that actually break this fleet (type-enum, subject-case, header and
+# body line length) in milliseconds — and the FULL commitlint still runs in CI and in
+# `verify:local`. A hook is fast feedback, never the gate.
 #
 # Usage (as a hook): commit-msg <path-to-COMMIT_EDITMSG>
 # Env:
@@ -101,7 +101,32 @@ else
     say "  allowed: $TYPES"
     say "  (override with COMMIT_MSG_TYPES; do not edit the shared template)"
   fi
+  # 1b. subject case — commitlint's subject-case, which config-conventional sets to NEVER
+  # sentence-, start-, pascal- or upper-case (hub #173: without it this hook passed
+  # `fix: Something` and CI refused it). commitlint checks only a description that starts
+  # with a cased letter, and for such a description the four cases reduce, in practice, to
+  # one test: its first character is upper-case. A description led by a lower-case letter, a
+  # digit, a backtick or a quote passes, as it does in CI — so a proper noun goes first in
+  # backticks. The prefix is stripped as commitlint's parser reads it (a GREEDY scope,
+  # `(\(.*\))?`). Only ASCII capitals are refused here, spelled out letter by letter: a range
+  # like A-Z, or [[:upper:]], depends on the locale and the shell, and this hook must never be
+  # STRICTER than CI. A non-ASCII capital (`fix: Ünicode`) is left to CI, which refuses it.
+  DESC="$(printf '%s' "$SUBJECT" | sed -E 's/^[a-z0-9-]+(\(.*\))?!?: //')"
+  case "$DESC" in
+    [ABCDEFGHIJKLMNOPQRSTUVWXYZ]*)
+      say "subject starts with an upper-case letter: commitlint's subject-case refuses it"
+      say "  got: $DESC"
+      say "  start the description lower-case, or put a leading proper noun in backticks" ;;
+  esac
 fi
+
+# 1c. full stop — commitlint's subject-full-stop (never '.'), read as commitlint 19 reads it:
+# the HEADER's last character, with an ellipsis (`...`) allowed. Same class as 1b (hub #173).
+case "$SUBJECT" in
+  *...) : ;;
+  *.) say "subject ends with a full stop: commitlint's subject-full-stop refuses it"
+      say "  got: $SUBJECT" ;;
+esac
 
 # 2. header length — commitlint's header-max-length, which is ALSO 100 and which the
 # body loop below deliberately skips (line 1 is `continue`d). Without this the hook

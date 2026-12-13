@@ -36,7 +36,7 @@
 //+------------------------------------------------------------------+
 //| SDK Version                                                       |
 //+------------------------------------------------------------------+
-// v1.5.0 (2026-12-10) — one version, a shared magic number shown, quiet by
+// v1.5.0 (2026-12-13) — one version, a shared magic number shown, quiet by
 //   default.
 //   - The version is this define and nothing else: the WinINet user agent
 //     said "TheMarketRoboSDK/1.0" whatever the SDK was, and now reads
@@ -54,6 +54,15 @@
 //     request and response bodies into the customer's Experts log. Full
 //     verbosity is a development opt-in: SDKSetLogLevel(SDK_LOG_ALL).
 //   Additive on the wire: MIN_REQUIRED_SDK_VERSION unchanged.
+// v1.4.6 (2026-12-13) — a trade is won or lost on its whole result.
+//   robot-end's winning_trades / losing_trades judged an MQL5 trade on
+//   its exit deal's net alone, so a trade whose exit profit did not
+//   cover the commission its entry deal paid counted as won. An exit is
+//   now judged on its net plus its volume's share of the commission and
+//   fee its position paid on entry, and every deal's net adds DEAL_FEE
+//   (total_pnl and max_drawdown too). MQL4 is unchanged: an order's
+//   commission covers both sides (sdk-mql5-lib #30).
+//   Additive: MIN_REQUIRED_SDK_VERSION unchanged.
 // v1.4.5 (2026-12-04) — the end-of-session contract (trade-feature-wave-1).
 //   robot-end sends final_stats computed from the session's closed trades,
 //   carries the shutdown detail in final_stats.shutdown_reason and a typed
