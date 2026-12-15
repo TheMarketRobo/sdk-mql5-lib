@@ -41,6 +41,7 @@ private:
 
     void set_start_refusal(ENUM_TMKR_START_REFUSAL tmkr_reason, string tmkr_code, string tmkr_detail, int http_status);
     void record_start_refusal(int http_status, CTMKR_JAVal* body);
+    void show_start_warnings(CTMKR_JAVal* body);
 
 public:
     CTMKR_SessionManager(string api_key, string robot_version_uuid, long magic_number, CTMKR_Context* context);
@@ -199,6 +200,84 @@ void CTMKR_SessionManager::record_start_refusal(int http_status, CTMKR_JAVal* bo
 }
 
 //+------------------------------------------------------------------+
+//| Show the advice a started robot's 200 reply carries (SDK v1.5.0). |
+//| "warnings" is an array of {code, message, ...} the server sends   |
+//| only when it is not empty; the start itself is never refused.     |
+//| MAGIC_NUMBER_IN_USE: another live session on this trading account |
+//| already uses this robot's magic number on a shared symbol, and    |
+//| robots that share one count, manage and close each other's        |
+//| positions. The customer is told so, as advice: a robot that       |
+//| stopped without /robot/end can be warned about its own previous   |
+//| run until the server's reaper ends it. Every lookup tolerates an  |
+//| absent or mistyped field. A code this SDK does not know is logged |
+//| at warning level, never alerted.                                  |
+//+------------------------------------------------------------------+
+void CTMKR_SessionManager::show_start_warnings(CTMKR_JAVal* body)
+{
+    if(CheckPointer(body) == POINTER_INVALID) return;
+    CTMKR_JAVal* tmkr_warnings = body["warnings"];
+    if(CheckPointer(tmkr_warnings) == POINTER_INVALID || tmkr_warnings.get_type() != TMKR_JA_ARRAY) return;
+
+    for(int tmkr_i = 0; tmkr_i < tmkr_warnings.count(); tmkr_i++)
+    {
+        CTMKR_JAVal* tmkr_warning = tmkr_warnings[tmkr_i];
+        if(CheckPointer(tmkr_warning) == POINTER_INVALID) continue;
+
+        string tmkr_code = "";
+        CTMKR_JAVal* tmkr_node = tmkr_warning["code"];
+        if(CheckPointer(tmkr_node) != POINTER_INVALID) tmkr_code = tmkr_node.get_string();
+
+        if(tmkr_code != "MAGIC_NUMBER_IN_USE")
+        {
+            if(SDKShouldLogWarning())
+            {
+                string tmkr_message = "";
+                tmkr_node = tmkr_warning["message"];
+                if(CheckPointer(tmkr_node) != POINTER_INVALID) tmkr_message = tmkr_node.get_string();
+                Print("SDK Warning: The server sent a start warning this SDK does not show: ",
+                      tmkr_code, " ", tmkr_message);
+            }
+            continue;
+        }
+
+        long tmkr_magic = m_magic_number;
+        tmkr_node = tmkr_warning["magic_number"];
+        if(CheckPointer(tmkr_node) != POINTER_INVALID && tmkr_node.get_type() == TMKR_JA_NUMBER)
+            tmkr_magic = tmkr_node.get_long();
+
+        string tmkr_symbols = "";
+        CTMKR_JAVal* tmkr_list = tmkr_warning["symbols"];
+        if(CheckPointer(tmkr_list) != POINTER_INVALID && tmkr_list.get_type() == TMKR_JA_ARRAY)
+        {
+            for(int tmkr_j = 0; tmkr_j < tmkr_list.count(); tmkr_j++)
+            {
+                CTMKR_JAVal* tmkr_symbol = tmkr_list[tmkr_j];
+                if(CheckPointer(tmkr_symbol) == POINTER_INVALID || tmkr_symbol.get_string() == "") continue;
+                if(tmkr_symbols != "") tmkr_symbols += ", ";
+                tmkr_symbols += tmkr_symbol.get_string();
+            }
+        }
+
+        string tmkr_others = "absent";
+        tmkr_node = tmkr_warning["conflicting_session_count"];
+        if(CheckPointer(tmkr_node) != POINTER_INVALID && tmkr_node.get_type() == TMKR_JA_NUMBER)
+            tmkr_others = IntegerToString(tmkr_node.get_long());
+
+        string tmkr_where = "";
+        if(tmkr_symbols != "") tmkr_where = " on " + tmkr_symbols;
+
+        TMKRUserErrorWithDetails(
+            "Another robot on this trading account already uses magic number " +
+            IntegerToString(tmkr_magic) + tmkr_where + ". Robots that share a magic number on a symbol" +
+            " count, manage and close each other's positions: give each robot its own magic number." +
+            " This robot is running. If it stopped unexpectedly a moment ago, the other robot can be" +
+            " its own previous run, which the server ends by itself shortly.",
+            "server start warning MAGIC_NUMBER_IN_USE: magic_number=" + IntegerToString(tmkr_magic) +
+            ", symbols=[" + tmkr_symbols + "], conflicting_session_count=" + tmkr_others);
+    }
+}
+
+//+------------------------------------------------------------------+
 //| Resume a previously saved session (no HTTP call to /robot/start). |
 //| The backend session is still alive; we just restore local state.  |
 //+------------------------------------------------------------------+
@@ -242,7 +321,17 @@ bool CTMKR_SessionManager::start_session()
     CTMKR_JAVal* version_val = new CTMKR_JAVal();
     version_val.set_string(m_robot_version_uuid);
     payload.Add("robot_version_uuid", version_val);
-    
+
+    // The SDK's own version (v1.5.0), so the server can tell which SDK a robot runs.
+    // Top-level, never inside static_fields, whose schema takes no new keys. TMKR_SDK_VERSION is
+    // the one place the version is written; the WinINet user agent reads the same define.
+    CTMKR_JAVal* tmkr_sdk_version_val = new CTMKR_JAVal();
+    if(CheckPointer(tmkr_sdk_version_val) != POINTER_INVALID)
+    {
+        tmkr_sdk_version_val.set_string(TMKR_SDK_VERSION);
+        payload.Add("sdk_version", tmkr_sdk_version_val);
+    }
+
     // Robots send magic_number; indicators omit it (no order tracking)
     if(!is_indicator)
     {
@@ -407,6 +496,10 @@ bool CTMKR_SessionManager::start_session()
             m_context.symbol_manager.process_change_request(symbol_change_node);
         }
     }
+
+    // A started robot can carry the server's advice in "warnings" (absent when there is none).
+    // The only warning today is about the magic number, which indicators do not send.
+    if(m_is_active && !is_indicator) show_start_warnings(body);
 
     delete response;
     if(m_is_active) set_start_refusal(TMKR_START_OK, "", "", 200);

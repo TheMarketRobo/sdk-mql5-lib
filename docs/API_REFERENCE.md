@@ -190,6 +190,8 @@ void set_log_level(ENUM_SDK_LOG_LEVEL level)
 
 **Description:** Sets the SDK log verbosity. Errors always print regardless of level. **For the final product delivered to customers, the programmer must set the log level to `SDK_LOG_ERROR`.** Use higher verbosity only during development. Call before `on_init()`, or set globally with `SDKSetLogLevel(level)`.
 
+**Default:** `SDK_LOG_ERROR` since v1.5.0 (it was `SDK_LOG_ALL` before), so a product that never calls this is quiet.
+
 ---
 
 #### get_log_level
@@ -657,8 +659,9 @@ Config change and symbol change support are **optional**. Disable with `set_enab
 Defined in `Core/CSDKConstants.mqh`:
 
 ```cpp
-// SDK Version
-#define SDK_VERSION "1.0.0"
+// SDK Version: the one place it is written. The WinINet user agent
+// ("TheMarketRoboSDK/<version>") and /robot/start's "sdk_version" read it.
+#define TMKR_SDK_VERSION "<major>.<minor>.<patch>"
 
 // API Configuration (no trailing slash; endpoints are concatenated, e.g. base_url + "/robot/start")
 #define SDK_API_BASE_URL "https://api.staging.themarketrobo.com"
