@@ -102,9 +102,21 @@ returned = set(re.findall(r'return\s+"([a-z_]+)"', names or ""))
 check(returned == CONTRACT_REASONS,
       f"TMKREndReasonName returns exactly the contract's six values (got {sorted(returned)})")
 if contract.is_file():
-    block = re.search(r"\n        reason:\n(.*?)\n        final_stats:", contract.read_text(), re.S)
-    listed = set(re.findall(r"^\s+- ([a-z_]+)$", block.group(1), re.M)) if block else set()
-    check(listed == CONTRACT_REASONS, f"the aws contract's reason enum is the same six ({contract})")
+    # The six are the request's "**Termination Reasons:**" list. aws#391 (aws 6cfaf149a) took
+    # the closed `enum:` off `reason`, because the handler stores any string; an enum, while one
+    # is still there, must name the same six. A contract with neither list fails.
+    text = contract.read_text()
+    terms = re.search(r"\*\*Termination Reasons:\*\*\n(.*?)\n\s*\n", text, re.S)
+    listed = set(re.findall(r"^\s+- ([a-z_]+):", terms.group(1), re.M)) if terms else set()
+    check(listed == CONTRACT_REASONS,
+          f"the aws contract's Termination Reasons list is the same six (got {sorted(listed)}; {contract})")
+    prop = re.search(r"\n        reason:\n(.*?)\n        final_stats:", text, re.S)
+    enum = re.search(r"^ {10}enum:\n((?: {12}- [a-z_]+\n)+)", prop.group(1) + "\n", re.M) if prop else None
+    if enum:
+        named = set(re.findall(r"- ([a-z_]+)", enum.group(1)))
+        check(named == CONTRACT_REASONS, f"the aws contract's reason enum is the same six ({contract})")
+    else:
+        print("  NOTE the aws contract types `reason` as an open string: the list above is the vocabulary")
 else:
     print("  NOTE no aws checkout beside this repo: the six values are checked as embedded here")
 
