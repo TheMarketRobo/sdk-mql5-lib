@@ -97,7 +97,13 @@ REFUSED) and runs `tools/lint-workflows.sh` (`actionlint` + `zizmor --pedantic` 
 shrink-only `.github/zizmor-baseline.txt`); both are local-only and labelled as such in its header.
 So is `final-stats`, `tools/test-final-stats.sh` (T-55b, trade-feature-wave-1 Phase 18): a
 structural read of the headers that `POST /robot/end` sends the contract's `{reason, final_stats}`
-and that `final_stats.total_trades` is the session's closed-deal count.
+and that `final_stats.total_trades` is the session's closed-deal count. And so is `sdk-identity`,
+`tools/test-sdk-identity.sh` (v1.5.0): `TMKR_SDK_VERSION` is the only place the version is
+written (no version-shaped string literal in `Services/`; the WinINet user agent and
+`/robot/start`'s top-level `sdk_version` read the define), a started robot shows the server's
+`MAGIC_NUMBER_IN_USE` start warning as a user error, and the default log level is
+`TMKR_LOG_ERROR`. The wrapper's required `sdk-version-consistency` job checks the literal rule
+again from its side of the gitlink.
 
 **Maintenance contract:** any change to `required-checks`'s `needs:` list, or to a mirrored step's
 commands, updates `tools/verify-local.sh`'s header, `.github/required-checks.snapshot` and this
@@ -146,7 +152,7 @@ The tool uses the same SDK patterns documented here. When modifying SDK classes 
 
 ## Key Things to Know
 
-- **Log level for production**: Final products must set `SDK_LOG_ERROR` before `on_init()`. Debug/info logging is for development only.
+- **Log level for production**: Final products must set `SDK_LOG_ERROR` before `on_init()`. Debug/info logging is for development only. Since v1.5.0 `SDK_LOG_ERROR` is also the default (`Utils/CSDKLogger.mqh`), so a product that sets nothing is quiet; setting it explicitly still matters for a product built against an older SDK.
 - **Indicator DLL requirement**: End users must enable "Allow DLL imports" for indicators. EAs that
   define `TMKR_NO_WININET` before the include need no DLLs — the macro compiles out
   `CWinINetHttpService.mqh`, so the `wininet.dll` / `kernel32.dll` `#import` blocks never reach the

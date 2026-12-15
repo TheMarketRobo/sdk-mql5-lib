@@ -169,8 +169,13 @@ int WinINetPost(const string host,
     int    bLen, bLen2, bIdx;
 
     // --- Open session ---
+    //  The version is TMKR_SDK_VERSION, the one place it is defined. Until
+    //  v1.5.0 this line carried its own literal ("1.0"), so every indicator
+    //  told the server it ran SDK 1.0 whatever it really ran. The wrapper's
+    //  gate-sdk-version-consistency.sh now refuses a literal version string
+    //  anywhere in Services/.
     string agent = StringFormat("TheMarketRoboSDK/%s (%s)",
-                                "1.0",
+                                TMKR_SDK_VERSION,
                                 TerminalInfoString(TERMINAL_NAME));
     StringToShortArray(agent, buff);
     long session = InternetOpenW(buff, 0, nill, nill, 0);

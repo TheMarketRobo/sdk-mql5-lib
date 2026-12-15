@@ -91,4 +91,4 @@ When `SDK_ENABLED` is not defined, the compiled binary contains **zero SDK code*
 
 ## Log Level (Final Product)
 
-The SDK supports configurable log levels (`SDK_LOG_ALL`, `SDK_LOG_INFO`, `SDK_LOG_WARNING`, `SDK_LOG_ERROR`). **For the final product delivered to customers, the programmer must set the log level to error level (`SDK_LOG_ERROR`).** Use higher verbosity only during development. Set via `SDKSetLogLevel(SDK_LOG_ERROR)` or `set_log_level(SDK_LOG_ERROR)` before `on_init()`, or expose an input parameter with default `SDK_LOG_ERROR`.
+The SDK supports configurable log levels (`SDK_LOG_ALL`, `SDK_LOG_INFO`, `SDK_LOG_WARNING`, `SDK_LOG_ERROR`). **For the final product delivered to customers, the programmer must set the log level to error level (`SDK_LOG_ERROR`).** Use higher verbosity only during development. Set via `SDKSetLogLevel(SDK_LOG_ERROR)` or `set_log_level(SDK_LOG_ERROR)` before `on_init()`, or expose an input parameter with default `SDK_LOG_ERROR`. Since v1.5.0 `SDK_LOG_ERROR` is also the SDK's default, so a product that sets no level stays quiet; opt into full verbosity while developing with `SDKSetLogLevel(SDK_LOG_ALL)`.
