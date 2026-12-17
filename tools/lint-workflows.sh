@@ -76,6 +76,18 @@ done
 
 RC=0
 
+# A --workflows elsewhere is linted from ITS repository's root, so both linters see its config, its
+# per-file ignores and the paths its baseline rows name (hub #253). Run from here, actionlint would
+# lint the CALLER's repo and zizmor would print absolute paths that match no row. Any other directory
+# keeps zizmor's own paths, and actionlint is handed its files.
+files=()
+case "${WORKFLOWS%/}" in
+  .github/workflows)   WF_ROOT=. ; WF_DIR=.github/workflows ;;
+  */.github/workflows) WF_ROOT="${WORKFLOWS%/}"; WF_ROOT="${WF_ROOT%/.github/workflows}"; WF_DIR=.github/workflows ;;
+  *)                   WF_ROOT=. ; WF_DIR="$WORKFLOWS"
+                       for f in "$WORKFLOWS"/*.yml "$WORKFLOWS"/*.yaml; do [ -f "$f" ] && files+=("$f"); done ;;
+esac
+
 # ---------------------------------------------------------------------------
 # 1. actionlint — schema, expression and shellcheck errors in the workflow files
 # ---------------------------------------------------------------------------
@@ -83,7 +95,7 @@ bold "1. actionlint"
 # Bare invocation from the repo root auto-discovers .github/workflows and honours a
 # repo-local .github/actionlint.yaml (which is where self-hosted runner LABELS belong —
 # never "fix" a runs-on line to please the linter).
-if actionlint; then
+if (cd "$WF_ROOT" && actionlint ${files[@]+"${files[@]}"}); then
   green "   actionlint: clean"
 else
   red   "   actionlint: findings above. Fix the workflow — actionlint has no baseline here"
@@ -102,7 +114,7 @@ bold "2. zizmor --pedantic (baseline: $BASELINE)"
 # permanent churn. Determinism is worth more here than the extra audits.
 ZJSON="$(mktemp)"
 trap 'rm -f "$ZJSON"' EXIT
-zizmor --pedantic --offline --no-progress --format json "$WORKFLOWS" >"$ZJSON" 2>/dev/null
+(cd "$WF_ROOT" && zizmor --pedantic --offline --no-progress --format json "$WF_DIR") >"$ZJSON" 2>/dev/null
 zrc=$?
 # zizmor exits non-zero when it HAS findings; that is expected here (the baseline
 # decides). Only a hard tool failure (no JSON at all) is fatal.
