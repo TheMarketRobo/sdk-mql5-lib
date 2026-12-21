@@ -13,12 +13,14 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <deque>
 #include <functional>
 #include <initializer_list>
 #include <set>
 #include <string>
 #include <type_traits>
 #include <vector>
+#include <sanitizer/asan_interface.h>
 
 typedef unsigned char uchar;
 typedef unsigned short ushort;
@@ -79,7 +81,12 @@ template <class T> bool ArraySort(MqlArray<T> &a) { std::sort(a.v.begin(), a.v.e
 
 //--- objects ------------------------------------------------------------------------------------
 enum { POINTER_INVALID, POINTER_DYNAMIC, POINTER_AUTOMATIC };
-struct Heap { std::set<const void *> alive, dynamic; };
+struct Heap
+{
+    std::set<const void *> alive, dynamic;
+    std::deque<void *> deleted;   // kept for a while: CheckPointer() must not take a new object for a deleted one
+    size_t refused = 0;           // there is no memory for an object of this size
+};
 inline Heap &heap() { static Heap h; return h; }
 class CObject
 {
@@ -87,8 +94,22 @@ public:
     CObject() { heap().alive.insert(this); }
     CObject(const CObject &) { heap().alive.insert(this); }
     virtual ~CObject() { heap().alive.erase(this); }
-    static void *operator new(size_t n) { void *p = ::operator new(n); heap().dynamic.insert(p); return p; }
-    static void operator delete(void *p) { heap().dynamic.erase(p); ::operator delete(p); }
+    static void *operator new(size_t n) noexcept   // so that a refusal gives NULL, as MQL's new does
+    {
+        if(n == heap().refused) return nullptr;
+        void *p = ::operator new(n);
+        heap().dynamic.insert(p);
+        return p;
+    }
+    static void operator delete(void *p, size_t n)
+    {
+        heap().dynamic.erase(p);
+        ASAN_POISON_MEMORY_REGION(p, n);   // its use stops the test
+        heap().deleted.push_back(p);
+        if(heap().deleted.size() <= 50000) return;
+        ::operator delete(heap().deleted.front());
+        heap().deleted.pop_front();
+    }
 };
 template <class T> int CheckPointer(const T *p)
 {
@@ -118,6 +139,13 @@ public:
     bool Add(CObject *o) { if(CheckPointer(o) == POINTER_INVALID) return false; m.push_back(o); return true; }
     int Total() const { return (int)m.size(); }
     AnyObject At(int i) const { return AnyObject{i < 0 || i >= (int)m.size() ? nullptr : m[(size_t)i]}; }
+    bool Delete(int i)
+    {
+        if(i < 0 || i >= (int)m.size()) return false;
+        if(m_free && CheckPointer(m[(size_t)i]) == POINTER_DYNAMIC) delete m[(size_t)i];
+        m.erase(m.begin() + i);
+        return true;
+    }
     void FreeMode(bool on) { m_free = on; }
 };
 class CArrayString : public CObject
@@ -184,7 +212,7 @@ struct Deal   // MQL5: a deal; MQL4: an order (close_time 0 = still open)
 };
 struct Position
 {
-    long ticket = 0, magic = 0, type = 0;
+    long ticket = 0, magic = 0, type = 0, identifier = 0;   // identifier 0: the ticket
     double volume = 0, open_price = 0, profit = 0, swap = 0;
     std::string symbol = "EURUSD", comment = "never send this";
 };
@@ -200,8 +228,9 @@ struct Terminal
     std::vector<size_t> selected;       // what HistorySelect() cached
     long selected_position = -1, selected_order = -1;
     bool in_tester = false, history_fails = false;
+    bool netting = false;               // MQL5: one position per symbol, whoever trades it
     bool comment_read = false;          // set once a comment property is read
-    int history_reads = 0, removed = 0;
+    int history_reads = 0, position_reads = 0, removed = 0;
     std::vector<Request> requests;      // what WebRequest() sent
     std::function<Reply(const std::string &, const std::string &)> server;   // (path, body) -> the answer
 };
@@ -290,8 +319,17 @@ inline datetime TimeLocal() { return terminal.local_time; }
 inline datetime TimeGMT() { return terminal.local_time; }
 inline void Sleep(int) {}
 inline int GetLastError() { return 0; }
+#ifdef __MQL5__
+enum { ACCOUNT_MARGIN_MODE = 150, ACCOUNT_CURRENCY_DIGITS, ACCOUNT_FIFO_CLOSE, ACCOUNT_HEDGE_ALLOWED };
+enum { ACCOUNT_MARGIN_MODE_RETAIL_NETTING, ACCOUNT_MARGIN_MODE_EXCHANGE, ACCOUNT_MARGIN_MODE_RETAIL_HEDGING };
+#endif
 inline long AccountInfoInteger(int p)
-{ return p == ACCOUNT_LOGIN ? 5551234 : p == ACCOUNT_LEVERAGE ? 100 : p == ACCOUNT_TRADE_MODE ? ACCOUNT_TRADE_MODE_DEMO : 0; }
+{
+#ifdef __MQL5__
+    if(p == ACCOUNT_MARGIN_MODE) return terminal.netting ? ACCOUNT_MARGIN_MODE_RETAIL_NETTING : ACCOUNT_MARGIN_MODE_RETAIL_HEDGING;
+#endif
+    return p == ACCOUNT_LOGIN ? 5551234 : p == ACCOUNT_LEVERAGE ? 100 : p == ACCOUNT_TRADE_MODE ? ACCOUNT_TRADE_MODE_DEMO : 0;
+}
 inline double AccountInfoDouble(int p)
 { return p == ACCOUNT_BALANCE ? terminal.balance : p == ACCOUNT_EQUITY || p == ACCOUNT_MARGIN_FREE ? terminal.equity : 0.0; }
 inline string AccountInfoString(int p) { return p == ACCOUNT_CURRENCY ? "USD" : "account"; }
@@ -350,10 +388,8 @@ enum { DEAL_ENTRY_IN, DEAL_ENTRY_OUT, DEAL_ENTRY_INOUT, DEAL_ENTRY_OUT_BY };
 enum { DEAL_REASON_CLIENT, DEAL_REASON_MOBILE, DEAL_REASON_WEB, DEAL_REASON_EXPERT, DEAL_REASON_SL, DEAL_REASON_TP,
        DEAL_REASON_SO, DEAL_REASON_ROLLOVER, DEAL_REASON_VMARGIN, DEAL_REASON_SPLIT };
 enum { POSITION_TICKET = 450, POSITION_TYPE, POSITION_MAGIC, POSITION_VOLUME, POSITION_PRICE_OPEN, POSITION_SWAP,
-       POSITION_PROFIT, POSITION_SYMBOL, POSITION_COMMENT };
+       POSITION_PROFIT, POSITION_SYMBOL, POSITION_COMMENT, POSITION_IDENTIFIER };
 enum { POSITION_TYPE_BUY, POSITION_TYPE_SELL };
-enum { ACCOUNT_MARGIN_MODE = 150, ACCOUNT_CURRENCY_DIGITS, ACCOUNT_FIFO_CLOSE, ACCOUNT_HEDGE_ALLOWED };
-enum { ACCOUNT_MARGIN_MODE_RETAIL_NETTING, ACCOUNT_MARGIN_MODE_EXCHANGE, ACCOUNT_MARGIN_MODE_RETAIL_HEDGING };
 enum { TERMINAL_X64 = 250 };
 enum { SYMBOL_BANK = 550, SYMBOL_BASIS, SYMBOL_CATEGORY, SYMBOL_COUNTRY, SYMBOL_EXCHANGE, SYMBOL_FORMULA,
        SYMBOL_INDUSTRY_NAME, SYMBOL_ISIN, SYMBOL_PAGE, SYMBOL_SECTOR_NAME };
@@ -370,6 +406,14 @@ inline bool HistorySelect(datetime from, datetime to)
     if(terminal.history_fails) return false;
     for(size_t i = 0; i < terminal.deals.size(); i++)
         if(terminal.deals[i].time >= from && terminal.deals[i].time <= to) terminal.selected.push_back(i);
+    return true;
+}
+inline bool HistorySelectByPosition(long position)
+{
+    terminal.history_reads++;
+    terminal.selected.clear();
+    if(terminal.history_fails) return false;
+    for(size_t i = 0; i < terminal.deals.size(); i++) if(terminal.deals[i].position == position) terminal.selected.push_back(i);
     return true;
 }
 inline int HistoryDealsTotal() { return (int)terminal.selected.size(); }
@@ -406,10 +450,10 @@ inline string HistoryDealGetString(ulong ticket, int p)
     if(p != DEAL_SYMBOL) terminal.comment_read = true;
     return p == DEAL_SYMBOL ? selected_deal(ticket).symbol : selected_deal(ticket).comment;
 }
-inline int PositionsTotal() { return (int)terminal.positions.size(); }
+inline int PositionsTotal() { terminal.position_reads++; return (int)terminal.positions.size(); }
 inline ulong PositionGetTicket(int i)
 {
-    terminal.selected_position = i < 0 || i >= PositionsTotal() ? -1 : i;
+    terminal.selected_position = i < 0 || i >= (int)terminal.positions.size() ? -1 : i;
     return terminal.selected_position < 0 ? 0 : (ulong)terminal.positions[(size_t)i].ticket;
 }
 inline const Position &selected_position()
@@ -420,7 +464,11 @@ inline const Position &selected_position()
 inline long PositionGetInteger(int p)
 {
     const Position &o = selected_position();
-    switch(p) { case POSITION_TICKET: return o.ticket; case POSITION_MAGIC: return o.magic; case POSITION_TYPE: return o.type; }
+    switch(p)
+    {
+        case POSITION_TICKET: return o.ticket;   case POSITION_MAGIC: return o.magic;   case POSITION_TYPE: return o.type;
+        case POSITION_IDENTIFIER: return o.identifier ? o.identifier : o.ticket;
+    }
     mql_stop("a position has no such integer property");
 }
 inline double PositionGetDouble(int p)
@@ -460,7 +508,7 @@ inline int count_orders(int pool)
     return (int)order_pool[pool].size();
 }
 inline int OrdersHistoryTotal() { terminal.history_reads++; return count_orders(MODE_HISTORY); }
-inline int OrdersTotal() { return count_orders(MODE_TRADES); }
+inline int OrdersTotal() { terminal.position_reads++; return count_orders(MODE_TRADES); }
 inline bool OrderSelect(int index, int select, int pool = MODE_TRADES)
 {
     if(select != SELECT_BY_POS) mql_stop("OrderSelect() by ticket is not simulated");

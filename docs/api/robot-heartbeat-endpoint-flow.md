@@ -147,9 +147,9 @@ For **Custom Indicators** the SDK does **not** include `config_change_results` o
   - `applied_active_to_trade`: Actual status applied (optional)
 
 #### Trades (Expert Advisors only)
-Since SDK v1.6.0. `deals` and `positions` are sent together, and only while the server's last answer said `telemetry.deals: true` ([Trade Report](#trade-report-robots-only)). Otherwise neither key is present and the heartbeat does not read the trade history. An empty array means there are none.
+Since SDK v1.6.0. `deals` and `positions` are sent together, and only while the server's last answer said `telemetry.deals: true` ([Trade Report](#trade-report-robots-only)). Otherwise neither key is present and the heartbeat does not read the trade history. An empty array means there is nothing to list. Both keys are also left out while the terminal has had no quote yet, because it does not know the server's time.
 
-Only this robot's trades are listed, chosen by its magic number. A comment, a manual trade or another robot's trade is never sent, and a robot whose magic number is 0 lists nothing.
+Only trades that carry this robot's magic number are listed. A comment, a manual trade or another robot's trade is never sent, and a robot whose magic number is 0 lists nothing. Two robots with the same magic number on one account cannot be told apart: each lists the trades of both.
 
 **`deals`:** the deals of this session that the server has not acknowledged yet, lowest ticket first, at most 50.
 - `ticket`, `position_id`: decimal strings, because a 64-bit number does not fit a JSON number
@@ -162,11 +162,15 @@ Only this robot's trades are listed, chosen by its magic number. A comment, a ma
 - `commission`, `swap`, `fee`, `profit`: account currency
 - `reason`: `client`, `mobile`, `web`, `expert`, `sl`, `tp`, `so` (stop out), `rollover`, `vmargin`, `split` or `unknown`
 
-MetaTrader 4 has orders, not deals. A closed order is sent as the deal that closed it: `type` is the opposite of the order's, `entry` is `out`, `position_id` is the order's ticket, `commission` covers both sides, `fee` is 0 and `reason` is `unknown`.
+**A position can show an entry and no exit.** A MetaTrader 5 deal carries the magic number of whoever made it. When the customer or another program closes the robot's position, that exit is not the robot's deal, and it is not sent.
 
-**`positions`:** the open positions, at most 200, whenever they were opened. `profit` is the floating profit without swap.
+**A deal can arrive in two sessions.** For this list a session starts at the terminal's last quote. A deal made in that second or later is listed, even if the session before has sent it already. Count deals by account and ticket, not by session.
 
-**For the robot's own code:** while the report is on, every heartbeat calls `HistorySelect()` and `PositionGetTicket()` (MQL4: `OrderSelect()`), which replace a selection made in an earlier event. Select in the same event that reads.
+MetaTrader 4 has orders, not deals. A closed order is sent as the deal that closed it: `type` is the opposite of the order's, `entry` is `out`, `position_id` is the order's ticket, `commission` covers both sides, `fee` is 0 and `reason` is `unknown`. The order keeps the robot's magic number whoever closes it, so an order closed by hand is sent. The SDK sees only the closed orders that the terminal's Account History tab shows; an order outside the period chosen there is not sent.
+
+**`positions`:** the open positions, at most 200, whenever they were opened. `profit` is the floating profit without swap. A netting account has one position per symbol, whoever trades it. One that somebody else has added to is left out, because its volume and profit are not the robot's alone. So a position missing from the list is no proof that it closed.
+
+**For the robot's own code:** while the report is on, every heartbeat calls `HistorySelect()` and `PositionGetTicket()` (MQL4: `OrderSelect()`), which replace an earlier selection. Select in the same event that reads, and in `OnTimer()` only after the SDK's `on_timer()` has returned.
 
 ## Server Processing Flow
 
@@ -354,12 +358,12 @@ The server validates sequence numbers to prevent replay attacks:
 
 #### Trade Report (Robots only)
 Since SDK v1.6.0; Indicators ignore it. A server that does not know it leaves it out, and the robot lists no trades.
-- **`telemetry.deals`**: `true` asks the robot to list its trades, from the next heartbeat on. Every 200 answer decides again: absent, `false` or any other value stops the list.
-- **`telemetry.acknowledged_ticket`** (a string or a number): the server now holds every deal of this request up to this ticket. The SDK does not send those again; it sends the ones above it again. It covers only the deals of this request. Leave it out when none was stored.
+- **`telemetry.deals`**: `true` asks the robot to list its trades, from the next heartbeat on. Every 200 answer decides again: absent, `false` or any other value stops the list. An answer that ends the session is not read for it. When an answer asks again, the deals made in the meantime are sent too.
+- **`telemetry.acknowledged_ticket`** (a string, or a number below 2^53): the server now holds every deal of this request up to this ticket. The SDK does not send those again; it sends the ones above it again. It covers only the deals of this request. Leave it out when none was stored. A larger number is ignored, because JSON numbers are not exact there.
 
-A heartbeat that fails with trades in it is followed by one without them, until an answer asks for them again. A server that refuses the trades therefore does not cost the robot its session. The deals are sent again once an answer asks.
+A heartbeat that fails with trades in it goes out again without them, and the list stays off until an answer asks for it again. It counts as a failure but never ends the session, whatever the limit is, so a server that refuses the trades does not cost the robot its session. A 409 is no failure: the next heartbeat lists the trades again. Apart from the two arrays, a robot sends exactly what it sends with the list off.
 
-A deal that closes after the session's last heartbeat is not listed. The `final_stats` of `/robot/end` still count it.
+At the end of a session, a deal made after the last heartbeat is not listed, nor is one that was still waiting behind the 50 of a heartbeat. The `final_stats` of `/robot/end` count them all. For a robot that makes more than 50 deals between two heartbeats, answer with a shorter `heartbeat_interval_seconds`.
 
 #### Notifications
 - **`server_notifications`**: Array of server-generated notifications and alerts
@@ -575,8 +579,8 @@ The SDK maintains an internal cache to handle token expiration scenarios:
 
 3. **Send Heartbeat Request**
    - POST to **`/robot/heartbeat`** (relative to `SDK_API_BASE_URL`) with Bearer token
-   - Payload: sequence (monotonic), timestamp (ISO 8601 via **TimeLocal()**-derived value so heartbeats continue when market is closed), dynamic_data, and for Robots optional config_change_results and symbols_change_results
-   - On 200: process response (interval, termination_requested, change requests for Robots); increment sequence; clear pending results; use **TimeLocal()** for next send time
+   - Payload: sequence (monotonic), timestamp (ISO 8601 via **TimeLocal()**-derived value so heartbeats continue when market is closed), dynamic_data, and for Robots optional config_change_results, symbols_change_results, deals and positions
+   - On 200: process response (interval, termination_requested, change requests and trade report for Robots); increment sequence; clear pending results; use **TimeLocal()** for next send time
    - On 409: read context.expected_sequence or context.current_sequence; sync sequence; reset confirmation state; retry on next interval
 
 ### Response Processing

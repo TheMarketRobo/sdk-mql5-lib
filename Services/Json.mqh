@@ -85,6 +85,7 @@ public:
     CTMKR_JAVal     *operator[](const string tmkr_key);
     CTMKR_JAVal     *operator[](const string tmkr_key) const;
     bool        has_key(const string tmkr_key) const;
+    bool        Remove(const string tmkr_key);
 
     bool        Add(CTMKR_JAVal *tmkr_value);
     CTMKR_JAVal     *operator[](const int tmkr_idx);
@@ -304,6 +305,20 @@ bool CTMKR_JAVal::has_key(const string tmkr_key) const
     {
         CTMKR_JAObj* tmkr_pair = m_obj.At(tmkr_i);
         if(tmkr_pair.m_key == tmkr_key) return true;
+    }
+    return false;
+}
+
+//+------------------------------------------------------------------+
+//| Remove a key from an object and delete its value                  |
+//+------------------------------------------------------------------+
+bool CTMKR_JAVal::Remove(const string tmkr_key)
+{
+    if(m_type != TMKR_JA_OBJECT || m_obj == NULL) return false;
+    for(int tmkr_i = 0; tmkr_i < m_obj.Total(); tmkr_i++)
+    {
+        CTMKR_JAObj* tmkr_pair = m_obj.At(tmkr_i);
+        if(tmkr_pair.m_key == tmkr_key) return m_obj.Delete(tmkr_i);
     }
     return false;
 }

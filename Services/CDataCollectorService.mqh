@@ -79,6 +79,7 @@ private:
 #ifdef __MQL5__
     string get_deal_entry_string(int tmkr_entry);
     string get_deal_reason_string(int tmkr_reason);
+    bool   is_shared_position(long tmkr_position_id, long tmkr_magic);
 #endif
     CTMKR_JAVal* deal_to_json(const STMKR_DealRow &tmkr_deal);
     void   add_position(CTMKR_JAVal* tmkr_list, long tmkr_ticket, string tmkr_symbol, bool tmkr_is_buy,
@@ -807,9 +808,36 @@ void CTMKR_DataCollectorService::add_position(CTMKR_JAVal* tmkr_list, long tmkr_
     tmkr_list.Add(tmkr_json);
 }
 
+#ifdef __MQL5__
+//+------------------------------------------------------------------+
+//| A netting account has one position per symbol, whoever trades it. |
+//| Does somebody else hold a part of this one? Its deals tell, in   |
+//| time order: an entry adds to it, and a reversal closes all of it |
+//| and opens the other side. Without its deals: maybe, so true.     |
+//+------------------------------------------------------------------+
+bool CTMKR_DataCollectorService::is_shared_position(long tmkr_position_id, long tmkr_magic)
+{
+    if(!HistorySelectByPosition(tmkr_position_id)) return true;
+    int  tmkr_total  = HistoryDealsTotal();
+    bool tmkr_shared = (tmkr_total == 0);
+    for(int tmkr_i = 0; tmkr_i < tmkr_total; tmkr_i++)
+    {
+        ulong tmkr_ticket = HistoryDealGetTicket(tmkr_i);
+        if(tmkr_ticket == 0) return true;
+        bool tmkr_own   = (HistoryDealGetInteger(tmkr_ticket, DEAL_MAGIC) == tmkr_magic);
+        long tmkr_entry = HistoryDealGetInteger(tmkr_ticket, DEAL_ENTRY);
+        if(tmkr_entry == DEAL_ENTRY_INOUT) tmkr_shared = !tmkr_own;
+        else if(tmkr_entry == DEAL_ENTRY_IN && !tmkr_own) tmkr_shared = true;
+    }
+    return tmkr_shared;
+}
+#endif
+
 //+------------------------------------------------------------------+
 //| The robot's own open positions, as JSON, at most tmkr_limit of   |
 //| them. Whenever they were opened: the session does not limit them. |
+//| On a netting account a position it shares is left out: its volume|
+//| and profit are not the robot's alone.                            |
 //+------------------------------------------------------------------+
 CTMKR_JAVal* CTMKR_DataCollectorService::collect_open_positions(long tmkr_magic, int tmkr_limit)
 {
@@ -818,12 +846,14 @@ CTMKR_JAVal* CTMKR_DataCollectorService::collect_open_positions(long tmkr_magic,
     int tmkr_count = 0;
 
 #ifdef __MQL5__
+    bool tmkr_netting = (AccountInfoInteger(ACCOUNT_MARGIN_MODE) != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING);
     int tmkr_total = PositionsTotal();
     for(int tmkr_i = 0; tmkr_i < tmkr_total && tmkr_count < tmkr_limit; tmkr_i++)
     {
         ulong tmkr_ticket = PositionGetTicket(tmkr_i);   // and selects it for the reads below
         if(tmkr_ticket == 0) continue;
         if(PositionGetInteger(POSITION_MAGIC) != tmkr_magic) continue;
+        if(tmkr_netting && is_shared_position(PositionGetInteger(POSITION_IDENTIFIER), tmkr_magic)) continue;
         add_position(tmkr_list, (long)tmkr_ticket, PositionGetString(POSITION_SYMBOL),
                      PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY, PositionGetDouble(POSITION_VOLUME),
                      PositionGetDouble(POSITION_PRICE_OPEN), PositionGetDouble(POSITION_PROFIT));

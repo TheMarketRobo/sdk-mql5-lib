@@ -61,7 +61,7 @@ The SDK sends requests to the following paths **relative to the base URL** (no l
 
 - **Heartbeat Caching**: If token expires during heartbeat, data is cached and resent after refresh (handled in timer/refresh flow)
 - **Change Results**: Config/symbol change results are included in heartbeat until server confirms (Robots only)
-- **Trade Report**: A deal is included in every heartbeat until the server acknowledges its ticket (Robots only, since v1.6.0; [what is sent](robot-heartbeat-endpoint-flow.md#trades-expert-advisors-only))
+- **Trade Report**: A deal is sent until the server acknowledges its ticket: at most 50 in a heartbeat, lowest ticket first, and none in the heartbeat after a failed one (Robots only, since v1.6.0; [what is sent](robot-heartbeat-endpoint-flow.md#trades-expert-advisors-only))
 - **Sequence Numbers**: Monotonically increasing; not incremented until server confirms (200 response)
 
 ### 5. Heartbeat Interval

@@ -6,12 +6,16 @@
 # and beats against a test server, in both dialects. It holds, in tools/simulator/deal-reporting.cpp:
 #
 #   - without `telemetry.deals: true` in the answers, a heartbeat is v1.5.0's, byte for byte, and
-#     the trade history is not read;
+#     neither the trade history nor the open positions are read;
 #   - with it, a heartbeat carries this robot's deals of this session and its open positions, with
-#     the agreed fields and nothing else: no comment, no manual trade, no other robot's trade;
+#     the agreed fields and nothing else: no comment, no manual trade, no other robot's trade, and
+#     on a netting account no position somebody else holds a part of;
 #   - at most 50 deals a beat, each one sent again until the server acknowledges it, across lost
 #     answers, failed beats, a changed switch and MetaTrader 4's out-of-order tickets;
-#   - a server that refuses a beat with trades gets the next one without them;
+#   - a beat with trades that fails goes out again without them, and a session never ends over it;
+#   - without its two arrays, every request of a session with the report on is the one it sends with
+#     the report off: the same random trades, change requests, refusals and lost answers, run twice;
+#   - the totals of POST /robot/end, against sums worked out by hand;
 #   - the strategy tester sends nothing.
 #
 # It is not a compile proof: MetaEditor is the only MQL compiler, and both dialects are compiled there
@@ -42,7 +46,7 @@ run_dialect() { # <4|5>
   clang++ -std=c++17 -O1 -g -w -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     "-D__MQL$1__" "-DSDK_FILE=\"$tmp/sdk$1.cpp\"" -include "$SDK/tools/simulator/terminal.hpp" \
     "$SDK/tools/simulator/deal-reporting.cpp" -o "$tmp/test$1" &&
-  "$tmp/test$1"
+  ASAN_OPTIONS=symbolize=0 "$tmp/test$1"   # on a Mac, naming the functions of a crash can wait forever
 }
 
 run_dialect 5 > "$tmp/mql5.log" 2>&1 & mql5=$!

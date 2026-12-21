@@ -26,10 +26,13 @@ class CTMKR_Context;
  * - deals, positions: The robot's new deals and its open positions (only while the server asks)
  *
  * ## Trade report (v1.6.0)
- * Off until the server asks. Every 200 answer, to /robot/start and to a heartbeat, sets the switch:
- * `telemetry: { "deals": true }` turns the report on; false, absent or anything else turns it off,
- * and then nothing extra is read or sent. While it is on, a robot's heartbeat carries both arrays,
- * and a deal is in every heartbeat until `telemetry.acknowledged_ticket` reaches its ticket.
+ * Off until the server asks. Every 200 answer, to /robot/start and to a heartbeat, sets the switch
+ * (one that ends the session is not read further): `telemetry: { "deals": true }` turns the report
+ * on; false, absent or anything else turns it off, and then nothing extra is read or sent. While it
+ * is on, a robot's heartbeat carries both arrays. The deals are the lowest tickets not stored yet, at
+ * most TMKR_MAX_DEALS_PER_HEARTBEAT, so one that is not acknowledged by its ticket goes out again.
+ * Apart from the two arrays a robot sends exactly what it sends with the report off, also when
+ * heartbeats fail: see pause_trade_report().
  */
 class CTMKR_HeartbeatManager : public CObject
 {
@@ -46,6 +49,8 @@ private:
     bool m_report_trades;    // the last answer asked for this robot's trades
     long m_stored_deals[];   // the deal tickets the server has acknowledged, ascending
     long m_sent_deals[];     // the deal tickets in the pending heartbeat, ascending
+    datetime m_deals_since;  // the session's start in trade server time; 0 until the first trade report
+    datetime m_started_local; // the same moment on this computer's clock
     
     string get_iso_timestamp();
     void add_trades(CTMKR_JAVal* tmkr_payload);
@@ -63,7 +68,7 @@ public:
     void read_telemetry(const CTMKR_JAVal &tmkr_answer);
     bool handle_sequence_error(const CTMKR_JAVal &error_response);
     void reset_confirmation_state();
-    void pause_trade_report();
+    bool pause_trade_report();
 };
 
 #include "CSDKContext.mqh"
@@ -82,6 +87,8 @@ CTMKR_HeartbeatManager::CTMKR_HeartbeatManager(CTMKR_Context* context)
     m_pending_heartbeat_data = NULL;
     m_waiting_for_confirmation = false;
     m_report_trades = false;
+    m_deals_since = 0;
+    m_started_local = 0;
 }
 
 //+------------------------------------------------------------------+
@@ -99,6 +106,8 @@ CTMKR_HeartbeatManager::~CTMKR_HeartbeatManager()
 void CTMKR_HeartbeatManager::set_session_id(ulong session_id)
 {
     m_session_id = session_id;
+    m_deals_since = 0;
+    m_started_local = TimeLocal();
     if(SDKShouldLogDebug())
         Print("SDK Debug: HeartbeatManager - Session ID set to: ", m_session_id);
 }
@@ -241,15 +250,23 @@ CTMKR_JAVal* CTMKR_HeartbeatManager::build_heartbeat_payload()
 //| Add the robot's new deals and its open positions to a heartbeat.  |
 //| An empty array says there are none. A robot whose magic number is |
 //| 0 reports nothing: its trades cannot be told from the customer's. |
+//| Neither does one whose terminal has had no quote yet: there is no |
+//| trade server time then, and an empty list would say all is closed.|
 //+------------------------------------------------------------------+
 void CTMKR_HeartbeatManager::add_trades(CTMKR_JAVal* tmkr_payload)
 {
     long tmkr_magic = m_context.session_manager.get_magic_number();
-    if(tmkr_magic == 0) return;
+    datetime tmkr_now = TimeCurrent();
+    if(tmkr_magic == 0 || tmkr_now < TMKR_FIRST_SERVER_TIME) return;
 
+    if(m_deals_since == 0)
+    {
+        m_deals_since = m_context.session_manager.get_session_started_at();
+        // Started before the first quote: this session is as old as this computer's clock says.
+        if(m_deals_since < TMKR_FIRST_SERVER_TIME) m_deals_since = tmkr_now - (TimeLocal() - m_started_local);
+    }
     CTMKR_JAVal* tmkr_deals = m_context.data_collector.collect_new_deals(
-        tmkr_magic, m_context.session_manager.get_session_started_at(),
-        m_stored_deals, TMKR_MAX_DEALS_PER_HEARTBEAT, m_sent_deals);
+        tmkr_magic, m_deals_since, m_stored_deals, TMKR_MAX_DEALS_PER_HEARTBEAT, m_sent_deals);
     if(CheckPointer(tmkr_deals) != POINTER_INVALID) tmkr_payload.Add("deals", tmkr_deals);
 
     CTMKR_JAVal* tmkr_positions = m_context.data_collector.collect_open_positions(
@@ -370,7 +387,8 @@ void CTMKR_HeartbeatManager::process_heartbeat_response(const CTMKR_JAVal &respo
 //| does the server want this robot's trades, and which of the deals  |
 //| just sent does it hold? The acknowledged ticket covers the sent   |
 //| deals up to it and no other, so an answer never skips a deal that |
-//| this session has not sent.                                        |
+//| this session has not sent. A JSON number is exact only below 2^53:|
+//| a larger one could name a deal the server does not hold.          |
 //+------------------------------------------------------------------+
 void CTMKR_HeartbeatManager::read_telemetry(const CTMKR_JAVal &tmkr_answer)
 {
@@ -386,8 +404,8 @@ void CTMKR_HeartbeatManager::read_telemetry(const CTMKR_JAVal &tmkr_answer)
         CTMKR_JAVal* tmkr_ticket = tmkr_telemetry["acknowledged_ticket"];
         if(CheckPointer(tmkr_ticket) != POINTER_INVALID)
         {
-            if(tmkr_ticket.get_type() == TMKR_JA_NUMBER) tmkr_acknowledged = tmkr_ticket.get_long();
-            else tmkr_acknowledged = StringToInteger(tmkr_ticket.get_string());
+            if(tmkr_ticket.get_type() != TMKR_JA_NUMBER) tmkr_acknowledged = StringToInteger(tmkr_ticket.get_string());
+            else if(tmkr_ticket.get_double() < 9007199254740992.0) tmkr_acknowledged = tmkr_ticket.get_long();
         }
     }
 
@@ -477,16 +495,23 @@ void CTMKR_HeartbeatManager::reset_confirmation_state()
 }
 
 //+------------------------------------------------------------------+
-//| A heartbeat failed. If it carried trades, the next one goes       |
-//| without them, until an answer asks for them again: a server that  |
-//| refuses the trades must not cost the robot its session, which     |
-//| ends after a few failures in a row.                               |
+//| A heartbeat failed. If it carried trades, take them out of it and |
+//| return true: the next one goes without them, until an answer asks |
+//| for them again. A server that refuses the trades must not cost    |
+//| the robot its session, which ends after a few failures in a row.  |
+//| All else in the pending heartbeat stays, or the results of a      |
+//| change request would be lost and the change made a second time.   |
 //+------------------------------------------------------------------+
-void CTMKR_HeartbeatManager::pause_trade_report()
+bool CTMKR_HeartbeatManager::pause_trade_report()
 {
-    if(!m_report_trades) return;
+    if(CheckPointer(m_pending_heartbeat_data) == POINTER_INVALID) return false;
+    bool tmkr_had_trades = m_pending_heartbeat_data.Remove("deals");
+    if(m_pending_heartbeat_data.Remove("positions")) tmkr_had_trades = true;
+    if(!tmkr_had_trades) return false;
+
     m_report_trades = false;
-    reset_confirmation_state();
+    ArrayResize(m_sent_deals, 0);   // not acknowledged: the next trade report sends them again
+    return true;
 }
 
 #endif

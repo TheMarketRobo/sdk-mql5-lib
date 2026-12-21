@@ -107,8 +107,9 @@ again from its side of the gitlink. And so is `deal-reporting`, `tools/test-deal
 (v1.6.0), the one test here that **runs** the SDK: `tools/simulator/mql2cpp.py` translates the headers
 into C++, `terminal.hpp` stands in for the terminal, and `deal-reporting.cpp` drives a robot against a
 test server in both dialects. It holds that a heartbeat without the server's switch is v1.5.0's, byte
-for byte, and that with it every deal of the robot, and no other trade, is sent until the server
-acknowledges it. It takes about ten seconds and needs `clang++` and `python3` (without them: NOTE).
+for byte, that with it every deal of the robot, and no other trade, is sent until the server
+acknowledges it, and that the trades change nothing else the robot sends. It takes about fifteen
+seconds and needs `clang++` and `python3` (without them: NOTE).
 When the SDK starts to use a terminal function the simulator lacks, `clang++` names it: add it to
 `terminal.hpp`.
 
