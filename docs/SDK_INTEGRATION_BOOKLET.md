@@ -1422,11 +1422,13 @@ Understanding the SDK lifecycle helps with debugging. The flow below is for **Ex
     │     │   │    POST /robot/heartbeat → Server  │
     │     │   │    ├─ Send: sequence, dynamic_data │
     │     │   │    │        config_results,         │
-    │     │   │    │        symbol_results          │
+    │     │   │    │        symbol_results,         │
+    │     │   │    │        trades (if asked)       │
     │     │   │    └─ Receive: interval,            │
     │     │   │              config_changes,        │
     │     │   │              symbol_changes,        │
-    │     │   │              termination_request     │
+    │     │   │              termination_request,    │
+    │     │   │              telemetry                │
     │     │   └─ Process server commands            │
     │     │       ├─ Config changes → on_config_changed()
     │     │       ├─ Symbol changes → on_symbol_changed()
@@ -1454,6 +1456,7 @@ Understanding the SDK lifecycle helps with debugging. The flow below is for **Ex
 - **Heartbeat** — The SDK sends a periodic "I'm alive" message to the server. The default interval is **60 seconds** (`SDK_DEFAULT_HEARTBEAT_INTERVAL`); the server can adjust it (max **300 seconds**). The SDK uses **TimeLocal()** for timing so heartbeats continue when the market is closed.
 - **Sequence Number** — Each heartbeat has an incrementing sequence number. If they get out of sync (HTTP 409 error), the SDK auto-corrects from the server response (`context.expected_sequence` or `context.current_sequence`).
 - **Dynamic Data** — Every heartbeat includes current balance, equity, margin, drawdown, and profit/loss since session start.
+- **Trade Report** (EAs only, since v1.6.0) — While the server asks for it, every heartbeat also lists this EA's new deals and its open positions, chosen by its magic number. It is off until the server asks. The [heartbeat flow](api/robot-heartbeat-endpoint-flow.md#trades-expert-advisors-only) names every field.
 - **Change Results** — When the server requests a config/symbol change (EAs only), the results (accepted/rejected) are included in the next heartbeat. Indicators do not send or receive config/symbol change requests.
 
 ---
@@ -1841,7 +1844,10 @@ void OnChartEvent(const int id,
 **A:** Default is every 60 seconds. The server can adjust this interval (up to 300 seconds max) via heartbeat responses.
 
 ### Q: Does the SDK collect my trading data?
-**A:** The SDK collects and reports **account-level** data (balance, equity, margin, drawdown) during heartbeats. It does **not** access individual trade history, order details, or trading strategies.
+**A:** The SDK collects and reports **account-level** data (balance, equity, margin, drawdown) during heartbeats. When a session ends, it reports totals of this EA's closed trades. Since v1.6.0 the server can also ask for the trades themselves. While it does, each heartbeat lists this EA's own deals of the session and its open positions; without that request, neither is listed. Comments, manual trades, other EAs' trades and your trading strategy are never sent.
+
+### Q: Can the SDK change a trade history or position my EA has selected?
+**A:** Yes, while the server asks for the EA's trades. Every heartbeat then calls `HistorySelect()` and `PositionGetTicket()` (MQL4: `OrderSelect()`). Heartbeats run from `OnTimer()`, so they never interrupt your code, but a selection you made in an earlier event may be gone. Select in the same event that reads.
 
 ### Q: Why do Indicators not require a magic number or config class?
 **A:** Indicators are used for chart analysis and do not place orders, so no magic number is needed for trade identification. The platform supports remote configuration and symbol tracking for **Expert Advisors**; Custom Indicators use the same SDK for session registration and heartbeats only, with a **one-argument constructor** (indicator version UUID). On server-requested termination or token failure, the SDK applies a 3-layer secure termination: tries `ChartIndicatorDelete`, then functional death (hides all draws, blocks calculation), then writes a persistent kill file to prevent restart.
@@ -1948,6 +1954,7 @@ This is a **compile-time** preprocessor exclusion, not a runtime boolean:
 | **Watchlist / Market Watch** | The list of symbols currently visible in MetaTrader's Market Watch panel |
 | **Builder Pattern** | A coding pattern where you chain method calls (`.with_range().with_step()`) to configure an object |
 | **Dynamic Data** | Real-time data sent in heartbeats (balance, equity, margin, drawdown) |
+| **Trade Report** | This EA's own deals and open positions, listed in heartbeats while the server asks for them (EAs only) |
 | **Static Data** | One-time data sent at session start (account info, terminal info, broker info) |
 | **Sequence Number** | An incrementing counter ensuring heartbeats are processed in order |
 | **Dependency** | A rule that makes a field visible only when another field has a specific value |

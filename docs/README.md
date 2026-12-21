@@ -359,6 +359,7 @@ The SDK produces data structures matching the API contracts exactly:
 - dynamic_data (account_balance, account_equity, etc.)
 - config_change_results (optional, with status enum)
 - symbols_change_results (optional, with status enum)
+- deals, positions (Robots only, while the server asks for them; since v1.6.0)
 
 ### Change Result Status Values
 - `all_accepted`: All changes were applied

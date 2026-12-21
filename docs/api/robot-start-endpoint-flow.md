@@ -233,7 +233,8 @@ The JWT token contains all necessary authorization context in readable format:
     }
   },
   "robot_config_change_request": null,
-  "session_symbols_change_request": null
+  "session_symbols_change_request": null,
+  "telemetry": { "deals": false }
 }
 ```
 
@@ -248,6 +249,7 @@ The JWT token contains all necessary authorization context in readable format:
 - **`robot_config`**: Canonical robot configuration — **validated by SDK only for Expert Advisors**; for Custom Indicators the SDK does not expect or validate `robot_config` and marks the session active immediately
 - **`robot_config_change_request`**: Pending configuration changes (if any; processed by SDK for Robots only)
 - **`session_symbols_change_request`**: Pending symbol changes (if any; processed by SDK for Robots only)
+- **`telemetry.deals`** (optional; since v1.6.0, processed by SDK for Robots only): `true` asks the robot to list its trades from the first heartbeat on. Absent or `false`, it lists none. Every heartbeat answer sets it again: see the [heartbeat flow](robot-heartbeat-endpoint-flow.md#trade-report-robots-only)
 
 #### JWT Payload Structure (Readable by Robot)
 The JWT token contains the following claims that robots can decode locally:

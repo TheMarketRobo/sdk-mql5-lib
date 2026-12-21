@@ -214,6 +214,8 @@ The SDK sends a `platform` field (`"mt4"` or `"mt5"`) in `static_fields`. MQL4 s
 
 These fields are **optional** in the backend contract schema (`contracts/schemas/static_data/v1.json`). The backend stores `static_fields` as unvalidated JSONB and does not reject payloads missing these fields.
 
+**Trades (while the server asks for them, since v1.6.0).** MQL4 has orders, not deals, so a closed order is reported as the deal that closed it. MQL5 reports the deal that opened the position too. The fields that differ are listed in the [heartbeat flow](api/robot-heartbeat-endpoint-flow.md#trades-expert-advisors-only).
+
 ---
 
 ## Indicator Integration Checklist (MQL4-Specific)

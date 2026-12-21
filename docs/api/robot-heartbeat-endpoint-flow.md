@@ -69,7 +69,34 @@ This document provides a comprehensive explanation of the `/heartbeat` endpoint 
         "error_message": "Symbol not available in broker"
       }
     ]
-  }
+  },
+  "deals": [
+    {
+      "ticket": "123456789",
+      "time": "2026-12-21T10:01:01",
+      "symbol": "EURUSD",
+      "type": "sell",
+      "entry": "out",
+      "volume": 0.10,
+      "price": 1.08512,
+      "commission": -0.35,
+      "swap": 0,
+      "fee": 0,
+      "profit": 12.50,
+      "position_id": "123456700",
+      "reason": "tp"
+    }
+  ],
+  "positions": [
+    {
+      "ticket": "123456790",
+      "symbol": "EURUSD",
+      "type": "buy",
+      "volume": 0.20,
+      "open_price": 1.08400,
+      "profit": -1.25
+    }
+  ]
 }
 ```
 
@@ -118,6 +145,28 @@ For **Custom Indicators** the SDK does **not** include `config_change_results` o
   - `error_code`: Error code if rejected (optional)
   - `error_message`: Human-readable error message (optional)
   - `applied_active_to_trade`: Actual status applied (optional)
+
+#### Trades (Expert Advisors only)
+Since SDK v1.6.0. `deals` and `positions` are sent together, and only while the server's last answer said `telemetry.deals: true` ([Trade Report](#trade-report-robots-only)). Otherwise neither key is present and the heartbeat does not read the trade history. An empty array means there are none.
+
+Only this robot's trades are listed, chosen by its magic number. A comment, a manual trade or another robot's trade is never sent, and a robot whose magic number is 0 lists nothing.
+
+**`deals`:** the deals of this session that the server has not acknowledged yet, lowest ticket first, at most 50.
+- `ticket`, `position_id`: decimal strings, because a 64-bit number does not fit a JSON number
+- `time`: trade-server time, with no time zone
+- `symbol`
+- `type`: `buy` or `sell`
+- `entry`: `in`, `out`, `inout` (a reversal) or `out_by` (closed by an opposite position)
+- `volume`: lots
+- `price`
+- `commission`, `swap`, `fee`, `profit`: account currency
+- `reason`: `client`, `mobile`, `web`, `expert`, `sl`, `tp`, `so` (stop out), `rollover`, `vmargin`, `split` or `unknown`
+
+MetaTrader 4 has orders, not deals. A closed order is sent as the deal that closed it: `type` is the opposite of the order's, `entry` is `out`, `position_id` is the order's ticket, `commission` covers both sides, `fee` is 0 and `reason` is `unknown`.
+
+**`positions`:** the open positions, at most 200, whenever they were opened. `profit` is the floating profit without swap.
+
+**For the robot's own code:** while the report is on, every heartbeat calls `HistorySelect()` and `PositionGetTicket()` (MQL4: `OrderSelect()`), which replace a selection made in an earlier event. Select in the same event that reads.
 
 ## Server Processing Flow
 
@@ -280,7 +329,11 @@ The server validates sequence numbers to prevent replay attacks:
       "message": "License expires in 3 days",
       "priority": "medium"
     }
-  ]
+  ],
+  "telemetry": {
+    "deals": true,
+    "acknowledged_ticket": "123456789"
+  }
 }
 ```
 
@@ -298,6 +351,15 @@ The server validates sequence numbers to prevent replay attacks:
 
 #### Symbol Changes (Robots only)
 - **`session_symbols_change_request`**: Array of pending symbol activation changes (null if none); each item has `symbol` and `active_to_trade`. Processed by SDK only for Expert Advisors; Indicators ignore.
+
+#### Trade Report (Robots only)
+Since SDK v1.6.0; Indicators ignore it. A server that does not know it leaves it out, and the robot lists no trades.
+- **`telemetry.deals`**: `true` asks the robot to list its trades, from the next heartbeat on. Every 200 answer decides again: absent, `false` or any other value stops the list.
+- **`telemetry.acknowledged_ticket`** (a string or a number): the server now holds every deal of this request up to this ticket. The SDK does not send those again; it sends the ones above it again. It covers only the deals of this request. Leave it out when none was stored.
+
+A heartbeat that fails with trades in it is followed by one without them, until an answer asks for them again. A server that refuses the trades therefore does not cost the robot its session. The deals are sent again once an answer asks.
+
+A deal that closes after the session's last heartbeat is not listed. The `final_stats` of `/robot/end` still count it.
 
 #### Notifications
 - **`server_notifications`**: Array of server-generated notifications and alerts
@@ -509,6 +571,7 @@ The SDK maintains an internal cache to handle token expiration scenarios:
    - Collect account information using MQL4/MQL5 AccountInfo functions
    - Calculate performance metrics (profit, drawdown) via `CDataCollectorService.get_dynamic_data()`
    - For **Robots only**: gather any pending config_change_results and symbols_change_results; **Indicators** omit both
+   - For **Robots only**, while the server asks: gather the deals it has not acknowledged and the open positions
 
 3. **Send Heartbeat Request**
    - POST to **`/robot/heartbeat`** (relative to `SDK_API_BASE_URL`) with Bearer token
@@ -523,6 +586,7 @@ The SDK maintains an internal cache to handle token expiration scenarios:
 2. Apply server-specified interval with safety limit (max 300 seconds)
 3. Process configuration change requests (if any)
 4. Process symbol change requests (if any)
+5. Read `telemetry` (Robots only)
 
 **Configuration Change Management:**
 The server sends array of configuration change requests. For each request:

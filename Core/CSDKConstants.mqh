@@ -36,6 +36,22 @@
 //+------------------------------------------------------------------+
 //| SDK Version                                                       |
 //+------------------------------------------------------------------+
+// v1.6.0 (2026-12-21) — a robot's trades, when the server asks for them.
+//   - An answer to /robot/start or to a heartbeat may carry
+//     "telemetry": { "deals": true }. While it does, a robot's heartbeat
+//     carries "deals" (its own deals of this session, at most 50 a beat,
+//     each one again until "acknowledged_ticket" reaches it) and
+//     "positions" (its open positions, at most 200). Absent or false,
+//     nothing extra is read or sent: a heartbeat is v1.5.0's, byte for
+//     byte. Never sent: a comment, a manual trade, another robot's trade,
+//     or any trade of a robot whose magic number is 0.
+//   - While it is on, every heartbeat selects the deal history and the open
+//     positions (MQL4: the orders). A robot that reads a selection has to
+//     make it in the same event, not in an earlier one.
+//   - A heartbeat that fails with trades in it is followed by one without
+//     them, so a server that refuses them cannot end the session.
+//   - robot-end's final_stats counts the same rows; its totals are unchanged.
+//   Additive on the wire: MIN_REQUIRED_SDK_VERSION unchanged.
 // v1.5.0 (2026-12-13) — one version, a shared magic number shown, quiet by
 //   default.
 //   - The version is this define and nothing else: the WinINet user agent
@@ -251,7 +267,7 @@
 //   Required minimum version for products that must run in MT4/MT5
 //   Strategy Tester. Older SDKs don't have TMR_IsInTester() or the
 //   init_common tester gate.
-#define TMKR_SDK_VERSION "1.5.0"
+#define TMKR_SDK_VERSION "1.6.0"
 #define TMKR_UUID_LENGTH 36  // Standard UUID format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
 //+------------------------------------------------------------------+
