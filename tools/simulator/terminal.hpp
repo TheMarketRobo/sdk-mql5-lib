@@ -218,6 +218,7 @@ struct Position
 };
 struct Reply { int code = 200; std::string body = "{}"; };
 struct Request { std::string path, body; };
+struct ChartEvent { int id; long number; double real; string text; };
 struct Terminal
 {
     long server_time = 1766311200, local_time = 1766311200;   // 2025-12-21 10:00:00
@@ -232,6 +233,7 @@ struct Terminal
     bool comment_read = false;          // set once a comment property is read
     int history_reads = 0, position_reads = 0, removed = 0;
     std::vector<Request> requests;      // what WebRequest() sent
+    std::deque<ChartEvent> events;      // what EventChartCustom() sent and the chart has not delivered yet
     std::function<Reply(const std::string &, const std::string &)> server;   // (path, body) -> the answer
 };
 inline Terminal terminal;
@@ -346,7 +348,8 @@ inline string SymbolInfoString(const string &, int) { return "text"; }
 inline bool SymbolInfoTick(const string &, MqlTick &t) { t = MqlTick{terminal.server_time, 1.1, 1.2, 1.1, 1}; return true; }
 inline bool EventSetTimer(int) { return true; }
 inline void EventKillTimer() {}
-inline bool EventChartCustom(long, int, long, double, const string &) { return true; }
+inline bool EventChartCustom(long, int id, long number, double real, const string &text)
+{ terminal.events.push_back({CHARTEVENT_CUSTOM + id, number, real, text}); return true; }
 inline void ExpertRemove() { terminal.removed++; }
 inline long ChartID() { return 77; }
 inline void ChartRedraw(long = 0) {}

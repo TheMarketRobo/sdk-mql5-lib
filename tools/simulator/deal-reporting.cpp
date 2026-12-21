@@ -49,8 +49,16 @@ public:
     Robot() : CTMKR_RobotBase("11111111-2222-3333-4444-555555555555"_s, new Config()) {}
     void on_termination_requested(string) override { terminations++; }
 };
-static void beat(Robot &robot, long seconds = 61)   // the clocks move, then the timer fires
-{ terminal.server_time += seconds; terminal.local_time += seconds; robot.on_timer(); }
+static void beat(Robot &robot, long seconds = 61)   // the clocks move, the timer fires, the chart delivers its events
+{
+    terminal.server_time += seconds; terminal.local_time += seconds;
+    robot.on_timer();
+    for(; !terminal.events.empty(); terminal.events.pop_front())
+    {
+        const ChartEvent event = terminal.events.front();
+        robot.on_chart_event(event.id, event.number, event.real, event.text);
+    }
+}
 
 //--- its account ---------------------------------------------------------------------------------
 static const long MAGIC = 777;
@@ -506,7 +514,8 @@ static void a_failed_beat()
         beat(strict);
         expect(sent() == "" && last_body("/robot/end").empty(), "not when the beat carried trades");
         beat(strict);
-        expect(fields() == PLAIN && !last_body("/robot/end").empty(), "but when the one without them fails too");
+        expect(fields() == PLAIN && !last_body("/robot/end").empty() && strict.terminations == 1,
+               "but when the one without them fails too");
     }
     begin("no memory for the answer", on());
     Robot full;
@@ -519,6 +528,7 @@ static void a_failed_beat()
     expect(terminal.requests.size() == before, "nothing is sent");
     beat(full);
     expect_eq(fields(), PLAIN, "the next beat goes without trades");
+    expect(terminal.removed == 0 && full.terminations == 0, "the robot keeps its session");
 #ifdef __MQL5__
     begin("a history that cannot be read", on());
     Robot blind;
