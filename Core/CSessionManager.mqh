@@ -501,6 +501,9 @@ bool CTMKR_SessionManager::start_session()
     // The only warning today is about the magic number, which indicators do not send.
     if(m_is_active && !is_indicator) show_start_warnings(body);
 
+    // The server says in "telemetry" whether this robot reports its trades (absent: it does not).
+    if(!is_indicator) m_context.heartbeat_manager.read_telemetry(body);
+
     delete response;
     if(m_is_active) set_start_refusal(TMKR_START_OK, "", "", 200);
     return m_is_active;

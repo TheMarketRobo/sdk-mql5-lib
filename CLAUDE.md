@@ -37,7 +37,7 @@ The parent repo (`mql5-sample-lib`) contains sample integrations and MetaQuotes 
 
 ## Language
 
-MQL4/MQL5 (C++-like). Files are `.mqh` headers — no standalone compilation. Compilation requires MetaEditor (MetaTrader IDE); there is no CLI build system. The only way to test is to compile in MetaEditor and attach to a chart.
+MQL4/MQL5 (C++-like). Files are `.mqh` headers — no standalone compilation. Compilation requires MetaEditor (MetaTrader IDE); there is no CLI build system. Only MetaEditor proves that a change compiles, and only a chart shows it against a real account. What the SDK sends to the server can be tested without either: `tools/simulator/` runs the headers in a simulated terminal (see `deal-reporting` below).
 
 ## CI and local verification
 
@@ -103,7 +103,14 @@ written (no version-shaped string literal in `Services/`; the WinINet user agent
 `/robot/start`'s top-level `sdk_version` read the define), a started robot shows the server's
 `MAGIC_NUMBER_IN_USE` start warning as a user error, and the default log level is
 `TMKR_LOG_ERROR`. The wrapper's required `sdk-version-consistency` job checks the literal rule
-again from its side of the gitlink.
+again from its side of the gitlink. And so is `deal-reporting`, `tools/test-deal-reporting.sh`
+(v1.6.0), the one test here that **runs** the SDK: `tools/simulator/mql2cpp.py` translates the headers
+into C++, `terminal.hpp` stands in for the terminal, and `deal-reporting.cpp` drives a robot against a
+test server in both dialects. It holds that a heartbeat without the server's switch is v1.5.0's, byte
+for byte, and that with it every deal of the robot, and no other trade, is sent until the server
+acknowledges it. It takes about ten seconds and needs `clang++` and `python3` (without them: NOTE).
+When the SDK starts to use a terminal function the simulator lacks, `clang++` names it: add it to
+`terminal.hpp`.
 
 **Maintenance contract:** any change to `required-checks`'s `needs:` list, or to a mirrored step's
 commands, updates `tools/verify-local.sh`'s header, `.github/required-checks.snapshot` and this

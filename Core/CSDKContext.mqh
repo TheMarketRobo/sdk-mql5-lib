@@ -425,6 +425,7 @@ void CTMKR_Context::on_timer()
             event_json.Add("reason", reason_val);
             Fire_Termination_Requested_Event(0, event_json.to_string());
         }
+        heartbeat_manager.pause_trade_report();
         return;
     }
     
@@ -502,6 +503,7 @@ void CTMKR_Context::on_timer()
             if(SDKShouldLogInfo()) Print("SDK Info: Transient error, will retry heartbeat (failure count: ", m_consecutive_heartbeat_failures, "/", m_options.get_max_heartbeat_failure_intervals(), ")");
             heartbeat_manager.reset_confirmation_state();
         }
+        heartbeat_manager.pause_trade_report();
     }
     
     delete response;

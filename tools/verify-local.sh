@@ -51,6 +51,12 @@
 #   |                 | and /robot/start's "sdk_version" read it; a started robot shows |
 #   |                 | MAGIC_NUMBER_IN_USE as a user error; the default log level is   |
 #   |                 | TMKR_LOG_ERROR. Structural, local-only, like final-stats.       |
+#   | deal-reporting  | tools/test-deal-reporting.sh (SDK v1.6.0): the trade report,    |
+#   |                 | run rather than read. tools/simulator/ translates the SDK to    |
+#   |                 | C++ and runs both dialects in a simulated terminal: without the |
+#   |                 | server's switch a heartbeat is v1.5.0's, byte for byte; with    |
+#   |                 | it, every deal is sent until the server acknowledges it.        |
+#   |                 | Local-only; NOTE where clang++ or python3 is missing.           |
 #
 # One Δ no local mirror can close, in the other direction from the wrapper's: the
 # wrapper runs the same two source gates over the union of both trees, at the sha its
@@ -212,6 +218,11 @@ gate_final_stats() { bash "$ROOT/tools/test-final-stats.sh"; }
 gate_sdk_identity() { bash "$ROOT/tools/test-sdk-identity.sh"; }
 
 # ---------------------------------------------------------------------------
+# deal-reporting — the trade report, both dialects in a simulated terminal. LOCAL-ONLY.
+# ---------------------------------------------------------------------------
+gate_deal_reporting() { bash "$ROOT/tools/test-deal-reporting.sh"; }
+
+# ---------------------------------------------------------------------------
 # Runner — run ALL gates, summarize, exit non-zero on any failure
 # ---------------------------------------------------------------------------
 OVERALL=0
@@ -224,8 +235,8 @@ run_gate() { # <display-name> <function>
   "$fn"
   rc=$?
   dt=$(( SECONDS - t0 ))
-  # rc 3 is gate 0's NOTICE: the gate could not lint anything, which is neither a pass
-  # nor a failure. Printing it as its own verdict is the point — a summary that says
+  # rc 3 is a NOTICE: the gate had nothing to lint, or a tool it needs is not installed. That is
+  # neither a pass nor a failure. Printing it as its own verdict is the point — a summary that says
   # PASS for a gate that examined nothing is the defect this whole file guards against.
   case "$rc" in
     0) verdict="PASS" ;;
@@ -244,9 +255,10 @@ run_gate "commit-msg-hook"  gate_commit_msg_hook
 run_gate "workflow-lint"    gate_workflow_lint
 run_gate "final-stats"      gate_final_stats
 run_gate "sdk-identity"     gate_sdk_identity
+run_gate "deal-reporting"   gate_deal_reporting
 
 printf '\n=== verify-local summary (required-checks mirror + local-only gates) ===\n%s' "$SUMMARY"
-printf '  NOTE = the gate ran but had nothing to examine (never counted as a pass).\n'
+printf '  NOTE = the gate had nothing to examine or could not run here (never counted as a pass).\n'
 if [ "$OVERALL" -ne 0 ]; then
   echo "RESULT: FAIL — at least one required gate did not pass."
   exit 1
