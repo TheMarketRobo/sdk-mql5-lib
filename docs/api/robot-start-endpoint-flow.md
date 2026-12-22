@@ -18,7 +18,7 @@ This document provides a comprehensive explanation of the `/start` endpoint flow
 ### HTTP Request Format
 
 **Endpoint:** `POST {SDK_API_BASE_URL}/robot/start`  
-(e.g. `POST https://api.staging.themarketrobo.com/robot/start`)  
+(e.g. `POST https://api.themarketrobo.com/robot/start`)  
 **Content-Type:** `application/json`  
 **Authorization:** The SDK sends a special value (e.g. `api-key-start`) so the gateway accepts the request; the API key is sent in the request body.
 

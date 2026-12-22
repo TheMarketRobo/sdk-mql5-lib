@@ -1,8 +1,9 @@
 //+------------------------------------------------------------------+
 //|                                                 CHttpService.mqh |
-//|                        Copyright 2024, The Market Robo Inc.      |
+//|                        Copyright 2024, TMKR Global, LLC          |
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 #ifndef CHTTP_SERVICE_MQH
 #define CHTTP_SERVICE_MQH
 

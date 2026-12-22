@@ -59,7 +59,7 @@ two source gates are **the same scripts CI runs**, not transcriptions of them:
 | CI job | Local gate | What it defends |
 |---|---|---|
 | `sdk-tls-flags` | `tools/gate-sdk-tls-flags.sh` | `TMKR_INSECURE_TLS_DEBUG` is `#define`d nowhere, and every `IGNORE_CERT` mention sits inside a guard region or a comment. This is the SDK-1/MQL-1 defect: `CWinINetHttpService` once set `INTERNET_FLAG_IGNORE_CERT_CN_INVALID \| _DATE_INVALID` unconditionally, so every request — each carrying the vendor API key and the session token — accepted any CA-issued certificate for any hostname |
-| `secret-defaults` | `tools/gate-secret-defaults.sh` | No credential-shaped `input string` default (or `.chr`/`.set` profile value) is non-empty. Scans by **name shape**, not by path, so the next site cannot be added silently |
+| `secret-defaults` | two steps, one script each: `tools/gate-secret-defaults.sh`, then `tools/gate-licence-files.sh` | Step 1: no credential-shaped `input string` default (or `.chr`/`.set` profile value) is non-empty; it scans by **name shape**, not by path, so the next site cannot be added silently. Step 2 (gap 17 B2): `LICENSE` exists and its SHA-256 equals the pin in `tools/licence.sha256`; `THIRD-PARTY-NOTICES.md` and the `Services/CWinINetHttpService.mqh` header both carry the upstream copyright line; every tracked `.mqh` carries the holder line and `// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception` in its first 12 lines (the generated `Core/CSDKErrorCatalog.generated.mqh` is a named, shrink-only exemption: aws owns its generator, and the row must go once the generator emits the line); no tracked file carries the old rights-reserved line; no tracked file but `Core/CSDKConstants.mqh` names the retired staging host. A second *step* of an existing job, so there is no new required context |
 | `commitlint` | the packages ci.yml installs, config pinned at `tools/commitlint.config.cjs`, over `merge-base(origin/main)..HEAD`. An **empty** range reports `NOTE`, never `PASS` |
 
 There is deliberately **no `sdk-version-consistency` job here**: three of that gate's four assertion
@@ -103,7 +103,13 @@ written (no version-shaped string literal in `Services/`; the WinINet user agent
 `/robot/start`'s top-level `sdk_version` read the define), a started robot shows the server's
 `MAGIC_NUMBER_IN_USE` start warning as a user error, and the default log level is
 `TMKR_LOG_ERROR`. The wrapper's required `sdk-version-consistency` job checks the literal rule
-again from its side of the gitlink.
+again from its side of the gitlink. And so is `licence-redproof`, `tools/test-gate-licence-files.sh`
+(gap 17 B2): it copies the tree to a scratch repo and breaks one thing at a time — each file the
+licence gate requires removed once, each of its rules broken once, its two allowed exceptions in
+both directions — and demands the gate go red with the right message each time. 🚫 The licence
+text is pinned: never edit `LICENSE` without the owner's decision (decision record
+`docs/adr/0003-…` in hub) and then `shasum -a 256 LICENSE` into `tools/licence.sha256` in the same
+commit. The push trigger in `ci.yml` has no `paths-ignore`, because this gate reads the docs.
 
 **Maintenance contract:** any change to `required-checks`'s `needs:` list, or to a mirrored step's
 commands, updates `tools/verify-local.sh`'s header, `.github/required-checks.snapshot` and this
