@@ -15,7 +15,14 @@
 #   sdk-tls-flags   — the indicator transport may not waive TLS hostname/expiry
 #                     validation (audit state-path SDK-1 / MQL-1, HIGH).
 #   secret-defaults — no credential-shaped input or profile value ships a non-empty
-#                     default in this PUBLIC repo (SDK-5, HIGH).
+#                     default in this PUBLIC repo (SDK-5, HIGH). Its SECOND step is
+#                     tools/gate-licence-files.sh (gap 17 B2): LICENSE matches its pin,
+#                     the third-party notice names the upstream copyright, every
+#                     header carries the SPDX line, and no file carries the old
+#                     rights-reserved line or names the retired staging host. A second STEP, not a
+#                     new job: no new required context exists, so `required-checks`'s
+#                     `needs:` list and the ruleset are untouched (the precedent is
+#                     MQL52026's ci.yml, where one job carries several gates).
 #   commitlint      — conventional-commit gate (PR range; pushed head otherwise).
 #
 # There is deliberately NO `sdk-version-consistency` job here: three of that gate's four
@@ -38,13 +45,12 @@ name: CI
 on:
   push:
     branches: [main]
-    # `paths-ignore` is the sanctioned shape ON PUSH only. Kept short on purpose: every
-    # `.mqh` here is a gate input, and `docs/**` is the only tree no gate reads.
-    # 🚫 Never mirror this as a `paths:` filter under `pull_request`.
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - '.claude/**'
+    # No `paths-ignore` on push. There was one (`docs/**`, `**/*.md`, `.claude/**`) while
+    # no gate read those trees; tools/gate-licence-files.sh scans EVERY tracked file for
+    # the old rights-reserved line and the retired staging host and reads the root
+    # documents, so a filter would let a licence or docs regression reach `main` unchecked.
+    # 🚫 Never add a `paths:` filter under `pull_request`, and check any new push filter
+    # against what every gate in tools/ reads.
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -82,6 +88,9 @@ jobs:
 
       - name: Credential-shaped inputs and profile values must be empty
         run: bash tools/gate-secret-defaults.sh
+
+      - name: Licence, third-party notice and honest docs (gap 17 B2)
+        run: bash tools/gate-licence-files.sh
 
   commitlint:
     name: commitlint (conventional commits)

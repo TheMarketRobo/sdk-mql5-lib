@@ -116,14 +116,14 @@ Indicators use Windows DLLs for HTTP; EAs do not.
 
 ## Part 4 — Test license and allowed URL
 
-All connection tests must use a **test license** and the **staging** API.
+All connection tests must use a **test license** against the production API (`https://api.themarketrobo.com`); the Strategy Tester needs no key.
 
 - [ ] **Test license**  
   A **test license** has been created in the Vendor Portal and its **API key** is used for all tests below.  
   Production licenses are **not** used for development/testing.
 
-- [ ] **Staging URL**  
-  Staging base URL is **`https://api.staging.themarketrobo.com`** (no trailing slash).  
+- [ ] **API URL**  
+  The API base URL is **`https://api.themarketrobo.com`** (no trailing slash).  
   MT5 **Tools → Options → Expert Advisors** has this URL added under **“Allow WebRequest for listed URL”** (or equivalent).  
   Note: For indicators, HTTP is done via DLL (wininet); the allowed list may still be relevant depending on your MT5 build. Ensure no request is blocked.
 
@@ -131,7 +131,7 @@ All connection tests must use a **test license** and the **staging** API.
 
 ## Part 5 — Server connection scenarios (test license)
 
-Test each scenario with the indicator attached and **Allow DLL imports** enabled (unless testing the “DLL disabled” case). Use the **test license** API key and staging environment.
+Test each scenario with the indicator attached and **Allow DLL imports** enabled (unless testing the “DLL disabled” case). Use the **test license** API key against the production API.
 
 ### 5.1 — Successful session start
 
@@ -170,9 +170,9 @@ Test each scenario with the indicator attached and **Allow DLL imports** enabled
 
 ### 5.4 — Network and server behaviour
 
-- [ ] **Staging reachable**  
+- [ ] **API reachable**  
   With valid test key and DLL allowed, session starts and heartbeats continue.  
-  **Expected:** No 4060 or “URL not allowed” type errors when staging URL is correctly allowed.
+  **Expected:** No 4060 or “URL not allowed” type errors when the API URL is correctly allowed.
 
 - [ ] **Token refresh**  
   Let the session run at least until the first token refresh (see SDK constants for threshold, e.g. 60 s before expiry).  
@@ -212,7 +212,7 @@ Test each scenario with the indicator attached and **Allow DLL imports** enabled
 ## Part 6 — Final sign-off
 
 - [ ] All items in **Parts 1–5** that apply to your indicator have been checked.
-- [ ] Tests were performed with a **test license** and **staging** API only.
+- [ ] Tests were performed with a **test license**; no customer's production license was used.
 - [ ] Programmer obligations (Part 2) are met for the build you intend to deliver to customers.
 - [ ] Log level for the **delivered** indicator is **`SDK_LOG_ERROR`**.
 

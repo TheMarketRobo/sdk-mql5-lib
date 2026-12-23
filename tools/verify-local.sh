@@ -19,7 +19,13 @@
 #   | CI job          | Local gate                                                      |
 #   |-----------------|-----------------------------------------------------------------|
 #   | sdk-tls-flags   | tools/gate-sdk-tls-flags.sh — THE SAME SCRIPT ci.yml runs.      |
-#   | secret-defaults | tools/gate-secret-defaults.sh — same script.                    |
+#   | secret-defaults | TWO steps, as ci.yml runs them, each THE SAME SCRIPT:           |
+#   |                 | tools/gate-secret-defaults.sh, then tools/gate-licence-files.sh |
+#   |                 | (gap 17 B2: LICENSE matches tools/licence.sha256, the notice    |
+#   |                 | file names the upstream copyright, every header carries the     |
+#   |                 | SPDX line, no old rights-reserved line, no staging host outside |
+#   |                 | Core/CSDKConstants.mqh). A second STEP of an existing job, so   |
+#   |                 | no new required context exists.                                 |
 #   | commitlint      | gate_commitlint() — the same packages ci.yml installs           |
 #   |                 | (@commitlint/cli@19 + @commitlint/config-conventional@19) in a  |
 #   |                 | throwaway dir, config pinned at tools/commitlint.config.cjs      |
@@ -51,6 +57,11 @@
 #   |                 | and /robot/start's "sdk_version" read it; a started robot shows |
 #   |                 | MAGIC_NUMBER_IN_USE as a user error; the default log level is   |
 #   |                 | TMKR_LOG_ERROR. Structural, local-only, like final-stats.       |
+#   | licence-redproof| tools/test-gate-licence-files.sh: breaks one thing at a time in |
+#   |                 | a scratch copy (each required file removed once, each rule      |
+#   |                 | broken once, the two allowed exceptions in both directions) and |
+#   |                 | demands the licence gate go red with the right message. Local-  |
+#   |                 | only: it is the gate's own test, not a CI job.                  |
 #
 # One Δ no local mirror can close, in the other direction from the wrapper's: the
 # wrapper runs the same two source gates over the union of both trees, at the sha its
@@ -94,9 +105,16 @@ gate_gate0() {
 # ---------------------------------------------------------------------------
 # Gates 1-2 — mirror of ci.yml jobs sdk-tls-flags and secret-defaults. Each is THE SAME
 # SCRIPT the workflow runs, so this mirror cannot drift from CI by transcription.
+# secret-defaults has two steps in ci.yml, so both run here and BOTH always run: a red
+# first step must not hide the second's verdict.
 # ---------------------------------------------------------------------------
 gate_sdk_tls_flags()   { bash "$ROOT/tools/gate-sdk-tls-flags.sh"; }
-gate_secret_defaults() { bash "$ROOT/tools/gate-secret-defaults.sh"; }
+gate_secret_defaults() {
+  local rc=0
+  bash "$ROOT/tools/gate-secret-defaults.sh" || rc=1
+  bash "$ROOT/tools/gate-licence-files.sh"   || rc=1
+  return $rc
+}
 
 # ---------------------------------------------------------------------------
 # Gate 3 — mirror of ci.yml job: commitlint
@@ -212,6 +230,11 @@ gate_final_stats() { bash "$ROOT/tools/test-final-stats.sh"; }
 gate_sdk_identity() { bash "$ROOT/tools/test-sdk-identity.sh"; }
 
 # ---------------------------------------------------------------------------
+# licence-redproof — the licence gate's own test: one break at a time. LOCAL-ONLY.
+# ---------------------------------------------------------------------------
+gate_licence_redproof() { bash "$ROOT/tools/test-gate-licence-files.sh"; }
+
+# ---------------------------------------------------------------------------
 # Runner — run ALL gates, summarize, exit non-zero on any failure
 # ---------------------------------------------------------------------------
 OVERALL=0
@@ -244,6 +267,7 @@ run_gate "commit-msg-hook"  gate_commit_msg_hook
 run_gate "workflow-lint"    gate_workflow_lint
 run_gate "final-stats"      gate_final_stats
 run_gate "sdk-identity"     gate_sdk_identity
+run_gate "licence-redproof" gate_licence_redproof
 
 printf '\n=== verify-local summary (required-checks mirror + local-only gates) ===\n%s' "$SUMMARY"
 printf '  NOTE = the gate ran but had nothing to examine (never counted as a pass).\n'

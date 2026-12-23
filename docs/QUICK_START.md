@@ -17,7 +17,7 @@ This guide will help you create your first trading robot using TheMarketRobo SDK
 > **Programmer obligations (required)**  
 > You must not include any name, link, or address that redirects customers to the vendor or any third party. The product must always be identified as **The Market Robo** with the sole URL **https://www.themarketrobo.com/**. You must not implement any function or behaviour that triggers after a certain time or condition (e.g. alerts or messages) that introduce or promote third parties or other programmers. See [PROGRAMMER_OBLIGATIONS.md](../PROGRAMMER_OBLIGATIONS.md) for the full list and legal effect.
 
-**For local testing:** Generate a new **test license** from your Vendor Portal and use its API key with the staging API (`https://api.staging.themarketrobo.com`). Do not use production licenses for development.
+**For local testing:** Generate a new **test license** from your Vendor Portal and use its API key with the production API (`https://api.themarketrobo.com`); the Strategy Tester needs no key. Do not use production licenses for development.
 
 **Robot config schema:** The configuration you define for your robot **MUST** follow the [Robot Config Component Schema](schemas/robot_config_component_schema/README.md). The Vendor Portal validates it before you can submit. **Config change and symbol change support are optional** — you can disable them with `set_enable_config_change_requests(false)` and `set_enable_symbol_change_requests(false)` if you do not need remote updates.
 
@@ -335,7 +335,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
 
 **"Failed to start SDK session"**
 - Check your API key is correct
-- **For local testing:** Use an API key from a **test license** generated in your Vendor Portal, and ensure the staging URL (`https://api.staging.themarketrobo.com`) is in MT4/MT5's Allow WebRequest list
+- **For local testing:** Use an API key from a **test license** generated in your Vendor Portal, and ensure the API URL (`https://api.themarketrobo.com`) is in MT4/MT5's Allow WebRequest list
 - Verify internet connection
 
 **"Schema not initialized"**

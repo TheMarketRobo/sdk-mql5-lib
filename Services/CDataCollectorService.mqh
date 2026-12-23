@@ -1,8 +1,9 @@
 //+------------------------------------------------------------------+
 //|                                        CDataCollectorService.mqh |
-//|                        Copyright 2024, The Market Robo Inc.      |
+//|                        Copyright 2024, TMKR Global, LLC          |
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 #ifndef CDATA_COLLECTOR_SERVICE_MQH
 #define CDATA_COLLECTOR_SERVICE_MQH
 

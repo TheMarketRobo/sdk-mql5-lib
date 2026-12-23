@@ -664,7 +664,7 @@ Defined in `Core/CSDKConstants.mqh`:
 #define TMKR_SDK_VERSION "<major>.<minor>.<patch>"
 
 // API Configuration (no trailing slash; endpoints are concatenated, e.g. base_url + "/robot/start")
-#define SDK_API_BASE_URL "https://api.staging.themarketrobo.com"
+#define SDK_API_BASE_URL "https://api.themarketrobo.com"
 
 // Default Values
 #define SDK_DEFAULT_TOKEN_REFRESH_THRESHOLD 60   // Seconds before token expiry to refresh
@@ -749,7 +749,7 @@ enum ENUM_SDK_HEARTBEAT_STATE
 - `"Invalid robot_version_uuid"` - UUID must be exactly 36 characters
 - `"API Key is required"` - Customer must provide API key
 - `"Robot configuration is not valid"` - Config object is NULL
-- `"Failed to start SDK session"` - Network or auth error. **For local testing**, use an API key from a **test license** generated in your Vendor Portal and ensure the staging URL is in MT5's Allow WebRequest list.
+- `"Failed to start SDK session"` - Network or auth error. **For local testing**, use an API key from a **test license** generated in your Vendor Portal and ensure `https://api.themarketrobo.com` is in MT5's Allow WebRequest list.
 
 ### Runtime Errors
 
@@ -763,7 +763,7 @@ enum ENUM_SDK_HEARTBEAT_STATE
 
 1. Always validate robot_version_uuid format before using
 2. Use input parameters for customer-provided values (api_key, magic_number)
-3. For local testing, generate a new **test license** from your Vendor Portal and use its API key with the staging API
+3. For local testing, generate a new **test license** from your Vendor Portal and use its API key with the production API (`https://api.themarketrobo.com`)
 4. Handle `on_config_changed` and `on_symbol_changed` callbacks
 5. Monitor Expert Advisor logs for SDK messages
 6. For MQL4: ensure MetaTrader 4 is build 600+ (required for OOP support)

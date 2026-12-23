@@ -1,8 +1,9 @@
 //+------------------------------------------------------------------+
 //|                                               CSessionManager.mqh |
-//|                        Copyright 2024, The Market Robo Inc.      |
+//|                        Copyright 2024, TMKR Global, LLC          |
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 #ifndef CSESSION_MANAGER_MQH
 #define CSESSION_MANAGER_MQH
 
