@@ -672,6 +672,10 @@ Defined in `Core/CSDKConstants.mqh`:
 #define SDK_MAX_HEARTBEAT_INTERVAL 300          // Max heartbeat interval (seconds)
 #define SDK_DEFAULT_MAX_HEARTBEAT_FAILURE_INTERVALS 3  // Consecutive failures before removal
 
+// Trade report (since v1.6.0): the most one heartbeat carries
+#define TMKR_MAX_DEALS_PER_HEARTBEAT 50
+#define TMKR_MAX_POSITIONS_PER_HEARTBEAT 200
+
 // HTTP
 #define SDK_HTTP_TIMEOUT 5000  // 5 seconds
 

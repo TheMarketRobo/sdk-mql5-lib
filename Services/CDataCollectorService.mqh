@@ -15,6 +15,27 @@
 #include "../TMR_Platform.mqh"
 
 /**
+ * One of the robot's own deals, for the final stats and for the trade report. Never add a comment
+ * to it: a comment can carry the customer's own words, and the report's consent does not name it.
+ */
+struct STMKR_DealRow
+{
+    long     ticket;
+    datetime time;          // trade server time
+    string   symbol;
+    string   type;          // "buy" or "sell"
+    string   entry;         // "in", "out", "inout" (a reversal) or "out_by" (closed by an opposite position)
+    double   volume;
+    double   price;
+    double   commission;
+    double   swap;
+    double   fee;
+    double   profit;
+    long     position_id;
+    string   reason;        // "expert", "sl", "tp"…; "unknown" where the platform does not say
+};
+
+/**
  * @class CDataCollectorService
  * @brief Service to collect static and dynamic data from the MQL5 environment.
  *
@@ -27,6 +48,11 @@
  * - Account balance, equity, margin, margin_free, margin_level
  * - Performance metrics: balance_profit, equity_profit
  * - Risk metrics: balance_drawdown, equity_drawdown
+ *
+ * ## Trades (the robot's own, by magic number)
+ * - collect_session_stats(): the totals POST /robot/end sends
+ * - collect_new_deals(), collect_open_positions(): the trade report a heartbeat carries while the
+ *   server asks for it (`telemetry.deals`, see CHeartbeatManager)
  */
 class CTMKR_DataCollectorService : public CObject
 {
@@ -48,6 +74,18 @@ private:
     string get_account_margin_mode_string(int tmkr_mode);
     int    position_slot(const long &tmkr_ids[], int tmkr_count, long tmkr_id);
 
+    bool   is_listed(const long &tmkr_sorted[], long tmkr_value);
+    int    read_session_deals(long tmkr_magic, datetime tmkr_started_at, const long &tmkr_skip[],
+                              STMKR_DealRow &tmkr_rows[]);
+#ifdef __MQL5__
+    string get_deal_entry_string(int tmkr_entry);
+    string get_deal_reason_string(int tmkr_reason);
+    bool   is_shared_position(long tmkr_position_id, long tmkr_magic);
+#endif
+    CTMKR_JAVal* deal_to_json(const STMKR_DealRow &tmkr_deal);
+    void   add_position(CTMKR_JAVal* tmkr_list, long tmkr_ticket, string tmkr_symbol, bool tmkr_is_buy,
+                        double tmkr_volume, double tmkr_open_price, double tmkr_profit);
+
 public:
     CTMKR_DataCollectorService();
     ~CTMKR_DataCollectorService();
@@ -60,6 +98,9 @@ public:
     CArrayObj* get_session_symbols();
     CTMKR_JAVal* get_dynamic_data();
     void collect_session_stats(CTMKR_FinalStats* tmkr_stats, long tmkr_magic, datetime tmkr_started_at);
+    CTMKR_JAVal* collect_new_deals(long tmkr_magic, datetime tmkr_started_at, const long &tmkr_stored[],
+                                   int tmkr_limit, long &tmkr_sent[]);
+    CTMKR_JAVal* collect_open_positions(long tmkr_magic, int tmkr_limit);
     
     double get_initial_balance() const;
     double get_initial_equity() const;
@@ -433,10 +474,135 @@ int CTMKR_DataCollectorService::position_slot(const long &tmkr_ids[], int tmkr_c
 }
 
 //+------------------------------------------------------------------+
+//| Is tmkr_value in the ascending list tmkr_sorted?                  |
+//+------------------------------------------------------------------+
+bool CTMKR_DataCollectorService::is_listed(const long &tmkr_sorted[], long tmkr_value)
+{
+    int tmkr_low  = 0;
+    int tmkr_high = ArraySize(tmkr_sorted) - 1;
+    while(tmkr_low <= tmkr_high)
+    {
+        int tmkr_mid = (tmkr_low + tmkr_high) / 2;
+        if(tmkr_sorted[tmkr_mid] == tmkr_value) return true;
+        if(tmkr_sorted[tmkr_mid] < tmkr_value) tmkr_low = tmkr_mid + 1;
+        else tmkr_high = tmkr_mid - 1;
+    }
+    return false;
+}
+
+#ifdef __MQL5__
+string CTMKR_DataCollectorService::get_deal_entry_string(int tmkr_entry)
+{
+    switch(tmkr_entry)
+    {
+        case DEAL_ENTRY_IN:     return "in";
+        case DEAL_ENTRY_OUT:    return "out";
+        case DEAL_ENTRY_INOUT:  return "inout";
+        case DEAL_ENTRY_OUT_BY: return "out_by";
+        default: return "unknown";
+    }
+}
+
+string CTMKR_DataCollectorService::get_deal_reason_string(int tmkr_reason)
+{
+    switch(tmkr_reason)
+    {
+        case DEAL_REASON_CLIENT:   return "client";
+        case DEAL_REASON_MOBILE:   return "mobile";
+        case DEAL_REASON_WEB:      return "web";
+        case DEAL_REASON_EXPERT:   return "expert";
+        case DEAL_REASON_SL:       return "sl";
+        case DEAL_REASON_TP:       return "tp";
+        case DEAL_REASON_SO:       return "so";
+        case DEAL_REASON_ROLLOVER: return "rollover";
+        case DEAL_REASON_VMARGIN:  return "vmargin";
+        case DEAL_REASON_SPLIT:    return "split";
+        default: return "unknown";
+    }
+}
+#endif
+
+//+------------------------------------------------------------------+
+//| The session's own deals, one row each, in the history's order.   |
+//| A deal belongs to the session when it carries the robot's magic  |
+//| number and happened at or after the session started (server      |
+//| time). A ticket in tmkr_skip (ascending) is left out. Returns the|
+//| number of rows.                                                  |
+//| MQL4 has orders, not deals: a closed order is one row, the exit  |
+//| deal MQL5 would have recorded for it. So its side is the opposite|
+//| of the order's, its position is the order, its commission covers |
+//| both sides, it has no fee, and no reason is known for it.        |
+//+------------------------------------------------------------------+
+int CTMKR_DataCollectorService::read_session_deals(long tmkr_magic, datetime tmkr_started_at,
+                                                    const long &tmkr_skip[], STMKR_DealRow &tmkr_rows[])
+{
+    int tmkr_count = 0;
+    ArrayResize(tmkr_rows, 0);
+
+#ifdef __MQL5__
+    if(!HistorySelect(tmkr_started_at, TimeCurrent() + 3600)) return 0;
+    int tmkr_total = HistoryDealsTotal();
+    for(int tmkr_i = 0; tmkr_i < tmkr_total; tmkr_i++)
+    {
+        ulong tmkr_ticket = HistoryDealGetTicket(tmkr_i);
+        if(tmkr_ticket == 0) continue;
+        if(HistoryDealGetInteger(tmkr_ticket, DEAL_MAGIC) != tmkr_magic) continue;
+        long tmkr_type = HistoryDealGetInteger(tmkr_ticket, DEAL_TYPE);
+        if(tmkr_type != DEAL_TYPE_BUY && tmkr_type != DEAL_TYPE_SELL) continue;   // not a balance operation
+        if(is_listed(tmkr_skip, (long)tmkr_ticket)) continue;
+
+        ArrayResize(tmkr_rows, tmkr_count + 1, tmkr_count + 256);
+        tmkr_rows[tmkr_count].ticket      = (long)tmkr_ticket;
+        tmkr_rows[tmkr_count].time        = (datetime)HistoryDealGetInteger(tmkr_ticket, DEAL_TIME);
+        tmkr_rows[tmkr_count].symbol      = HistoryDealGetString(tmkr_ticket, DEAL_SYMBOL);
+        tmkr_rows[tmkr_count].type        = (tmkr_type == DEAL_TYPE_BUY) ? "buy" : "sell";
+        tmkr_rows[tmkr_count].entry       = get_deal_entry_string((int)HistoryDealGetInteger(tmkr_ticket, DEAL_ENTRY));
+        tmkr_rows[tmkr_count].volume      = HistoryDealGetDouble(tmkr_ticket, DEAL_VOLUME);
+        tmkr_rows[tmkr_count].price       = HistoryDealGetDouble(tmkr_ticket, DEAL_PRICE);
+        tmkr_rows[tmkr_count].commission  = HistoryDealGetDouble(tmkr_ticket, DEAL_COMMISSION);
+        tmkr_rows[tmkr_count].swap        = HistoryDealGetDouble(tmkr_ticket, DEAL_SWAP);
+        tmkr_rows[tmkr_count].fee         = HistoryDealGetDouble(tmkr_ticket, DEAL_FEE);
+        tmkr_rows[tmkr_count].profit      = HistoryDealGetDouble(tmkr_ticket, DEAL_PROFIT);
+        tmkr_rows[tmkr_count].position_id = HistoryDealGetInteger(tmkr_ticket, DEAL_POSITION_ID);
+        tmkr_rows[tmkr_count].reason      = get_deal_reason_string((int)HistoryDealGetInteger(tmkr_ticket, DEAL_REASON));
+        tmkr_count++;
+    }
+#endif
+#ifdef __MQL4__
+    int tmkr_total = OrdersHistoryTotal();
+    for(int tmkr_i = 0; tmkr_i < tmkr_total; tmkr_i++)
+    {
+        if(!OrderSelect(tmkr_i, SELECT_BY_POS, MODE_HISTORY)) continue;
+        if(OrderMagicNumber() != tmkr_magic) continue;
+        if(OrderType() != OP_BUY && OrderType() != OP_SELL) continue;   // not cancelled pending orders
+        if(OrderCloseTime() < tmkr_started_at) continue;
+        if(is_listed(tmkr_skip, OrderTicket())) continue;
+
+        ArrayResize(tmkr_rows, tmkr_count + 1, tmkr_count + 256);
+        tmkr_rows[tmkr_count].ticket      = OrderTicket();
+        tmkr_rows[tmkr_count].time        = OrderCloseTime();
+        tmkr_rows[tmkr_count].symbol      = OrderSymbol();
+        tmkr_rows[tmkr_count].type        = (OrderType() == OP_BUY) ? "sell" : "buy";
+        tmkr_rows[tmkr_count].entry       = "out";
+        tmkr_rows[tmkr_count].volume      = OrderLots();
+        tmkr_rows[tmkr_count].price       = OrderClosePrice();
+        tmkr_rows[tmkr_count].commission  = OrderCommission();
+        tmkr_rows[tmkr_count].swap        = OrderSwap();
+        tmkr_rows[tmkr_count].fee         = 0.0;
+        tmkr_rows[tmkr_count].profit      = OrderProfit();
+        tmkr_rows[tmkr_count].position_id = OrderTicket();
+        tmkr_rows[tmkr_count].reason      = "unknown";
+        tmkr_count++;
+    }
+#endif
+
+    return tmkr_count;
+}
+
+//+------------------------------------------------------------------+
 //| A session's own trades, counted into its final stats             |
-//| (POST /robot/end, final_stats). A deal belongs to the session    |
-//| when it carries the robot's magic number and happened at or after|
-//| the session started (server time). total_trades counts the exit  |
+//| (POST /robot/end, final_stats), from the rows of                 |
+//| read_session_deals(). total_trades counts the exit               |
 //| deals (MQL5: DEAL_ENTRY_OUT, _INOUT, _OUT_BY; MQL4: closed market|
 //| orders). A deal's net is profit + swap + commission, plus the fee|
 //| on MQL5 (DEAL_FEE). A trade wins or loses by its result: on MQL5 |
@@ -465,121 +631,78 @@ void CTMKR_DataCollectorService::collect_session_stats(CTMKR_FinalStats* tmkr_st
     int    tmkr_won    = 0;
     int    tmkr_lost   = 0;
     double tmkr_pnl    = 0.0;
-    // One row per session deal: tmkr_keys[r] = close time << 20 | r, so a single ArraySort
-    // orders the rows by time (the history list is not guaranteed to be in time order).
+    STMKR_DealRow tmkr_deals[];
+    long   tmkr_none[];                  // every deal counts: no ticket to skip
+    int    tmkr_count = read_session_deals(tmkr_magic, tmkr_started_at, tmkr_none, tmkr_deals);
+    const int tmkr_max_rows = 1048575;   // 2^20 - 1: the row number must fit under the shift below
+
+    // What each position paid on entry (commission + fee) and its entry volume, read before any
+    // exit: the history list is not guaranteed to be in time order (sdk-mql5-lib #30). MQL4 has no
+    // entry rows; an order's commission covers both sides.
+    long   tmkr_pos_ids[];
+    double tmkr_pos_costs[];
+    double tmkr_pos_volumes[];
+    int    tmkr_positions = 0;
+    for(int tmkr_i = 0; tmkr_i < tmkr_count; tmkr_i++)
+    {
+        if(tmkr_deals[tmkr_i].entry != "in") continue;
+
+        int tmkr_slot = position_slot(tmkr_pos_ids, tmkr_positions, tmkr_deals[tmkr_i].position_id);
+        if(tmkr_slot < 0)
+        {
+            if(tmkr_positions >= tmkr_max_rows) continue;
+            tmkr_slot = tmkr_positions;
+            tmkr_positions++;
+            ArrayResize(tmkr_pos_ids, tmkr_positions, 256);
+            ArrayResize(tmkr_pos_costs, tmkr_positions, 256);
+            ArrayResize(tmkr_pos_volumes, tmkr_positions, 256);
+            tmkr_pos_ids[tmkr_slot]     = tmkr_deals[tmkr_i].position_id;
+            tmkr_pos_costs[tmkr_slot]   = 0.0;
+            tmkr_pos_volumes[tmkr_slot] = 0.0;
+        }
+        tmkr_pos_costs[tmkr_slot]   += tmkr_deals[tmkr_i].commission + tmkr_deals[tmkr_i].fee;
+        tmkr_pos_volumes[tmkr_slot] += tmkr_deals[tmkr_i].volume;
+    }
+
+    // tmkr_keys[n] = deal time << 20 | n, so a single ArraySort orders the deals by time (the
+    // history list is not guaranteed to be in time order).
+    int    tmkr_rows = MathMin(tmkr_count, tmkr_max_rows);
     long   tmkr_keys[];
     double tmkr_nets[];
-    int    tmkr_rows = 0;
-    const int tmkr_max_rows = 1048575;   // 2^20 - 1: the row number must fit under the shift
-
-#ifdef __MQL5__
-    if(HistorySelect(tmkr_started_at, tmkr_now + 3600))
+    ArrayResize(tmkr_keys, tmkr_rows);
+    ArrayResize(tmkr_nets, tmkr_rows);
+    for(int tmkr_n = 0; tmkr_n < tmkr_count; tmkr_n++)
     {
-        int tmkr_deals = HistoryDealsTotal();
-        // What each position paid on entry (commission + fee) and its entry volume, read before any
-        // exit: the history list is not guaranteed to be in time order (sdk-mql5-lib #30).
-        long   tmkr_pos_ids[];
-        double tmkr_pos_costs[];
-        double tmkr_pos_volumes[];
-        int    tmkr_positions = 0;
-        for(int tmkr_i = 0; tmkr_i < tmkr_deals; tmkr_i++)
-        {
-            ulong tmkr_ticket = HistoryDealGetTicket(tmkr_i);
-            if(tmkr_ticket == 0) continue;
-            if(HistoryDealGetInteger(tmkr_ticket, DEAL_MAGIC) != tmkr_magic) continue;
-            if(HistoryDealGetInteger(tmkr_ticket, DEAL_ENTRY) != DEAL_ENTRY_IN) continue;
-            long tmkr_type = HistoryDealGetInteger(tmkr_ticket, DEAL_TYPE);
-            if(tmkr_type != DEAL_TYPE_BUY && tmkr_type != DEAL_TYPE_SELL) continue;
-
-            long tmkr_position = HistoryDealGetInteger(tmkr_ticket, DEAL_POSITION_ID);
-            int  tmkr_slot     = position_slot(tmkr_pos_ids, tmkr_positions, tmkr_position);
-            if(tmkr_slot < 0)
-            {
-                if(tmkr_positions >= tmkr_max_rows) continue;
-                tmkr_slot = tmkr_positions;
-                tmkr_positions++;
-                ArrayResize(tmkr_pos_ids, tmkr_positions, 256);
-                ArrayResize(tmkr_pos_costs, tmkr_positions, 256);
-                ArrayResize(tmkr_pos_volumes, tmkr_positions, 256);
-                tmkr_pos_ids[tmkr_slot]     = tmkr_position;
-                tmkr_pos_costs[tmkr_slot]   = 0.0;
-                tmkr_pos_volumes[tmkr_slot] = 0.0;
-            }
-            tmkr_pos_costs[tmkr_slot]   += HistoryDealGetDouble(tmkr_ticket, DEAL_COMMISSION)
-                                         + HistoryDealGetDouble(tmkr_ticket, DEAL_FEE);
-            tmkr_pos_volumes[tmkr_slot] += HistoryDealGetDouble(tmkr_ticket, DEAL_VOLUME);
-        }
-
-        for(int tmkr_i = 0; tmkr_i < tmkr_deals; tmkr_i++)
-        {
-            ulong tmkr_ticket = HistoryDealGetTicket(tmkr_i);
-            if(tmkr_ticket == 0) continue;
-            if(HistoryDealGetInteger(tmkr_ticket, DEAL_MAGIC) != tmkr_magic) continue;
-            long tmkr_type = HistoryDealGetInteger(tmkr_ticket, DEAL_TYPE);
-            if(tmkr_type != DEAL_TYPE_BUY && tmkr_type != DEAL_TYPE_SELL) continue;
-
-            double tmkr_net = HistoryDealGetDouble(tmkr_ticket, DEAL_PROFIT)
-                            + HistoryDealGetDouble(tmkr_ticket, DEAL_SWAP)
-                            + HistoryDealGetDouble(tmkr_ticket, DEAL_COMMISSION)
-                            + HistoryDealGetDouble(tmkr_ticket, DEAL_FEE);
-            tmkr_pnl += tmkr_net;
-            if(tmkr_rows < tmkr_max_rows)
-            {
-                ArrayResize(tmkr_keys, tmkr_rows + 1, 256);
-                ArrayResize(tmkr_nets, tmkr_rows + 1, 256);
-                tmkr_keys[tmkr_rows] = ((long)HistoryDealGetInteger(tmkr_ticket, DEAL_TIME) << 20) | tmkr_rows;
-                tmkr_nets[tmkr_rows] = tmkr_net;
-                tmkr_rows++;
-            }
-
-            long tmkr_entry = HistoryDealGetInteger(tmkr_ticket, DEAL_ENTRY);
-            if(tmkr_entry != DEAL_ENTRY_OUT && tmkr_entry != DEAL_ENTRY_INOUT && tmkr_entry != DEAL_ENTRY_OUT_BY)
-                continue;
-            tmkr_closed++;
-            // The trade's result: this exit's net plus its volume's share of what the position paid
-            // on entry. A reversal (INOUT) pays both sides in its own deal.
-            double tmkr_result = tmkr_net;
-            if(tmkr_entry != DEAL_ENTRY_INOUT)
-            {
-                int tmkr_slot = position_slot(tmkr_pos_ids, tmkr_positions,
-                                              HistoryDealGetInteger(tmkr_ticket, DEAL_POSITION_ID));
-                if(tmkr_slot >= 0 && tmkr_pos_volumes[tmkr_slot] > 0.0)
-                {
-                    double tmkr_share = HistoryDealGetDouble(tmkr_ticket, DEAL_VOLUME) / tmkr_pos_volumes[tmkr_slot];
-                    if(tmkr_share > 1.0) tmkr_share = 1.0;
-                    tmkr_result += tmkr_pos_costs[tmkr_slot] * tmkr_share;
-                }
-            }
-            if(tmkr_result > 0.0) tmkr_won++;
-            else if(tmkr_result < 0.0) tmkr_lost++;
-        }
-    }
-#endif
-#ifdef __MQL4__
-    int tmkr_orders = OrdersHistoryTotal();
-    for(int tmkr_i = 0; tmkr_i < tmkr_orders; tmkr_i++)
-    {
-        if(!OrderSelect(tmkr_i, SELECT_BY_POS, MODE_HISTORY)) continue;
-        if(OrderMagicNumber() != tmkr_magic) continue;
-        if(OrderType() != OP_BUY && OrderType() != OP_SELL) continue;   // not cancelled pending orders
-        if(OrderCloseTime() < tmkr_started_at) continue;
-
-        double tmkr_net = OrderProfit() + OrderSwap() + OrderCommission();
+        double tmkr_net = tmkr_deals[tmkr_n].profit
+                        + tmkr_deals[tmkr_n].swap
+                        + tmkr_deals[tmkr_n].commission
+                        + tmkr_deals[tmkr_n].fee;
         tmkr_pnl += tmkr_net;
-        if(tmkr_rows < tmkr_max_rows)
+        if(tmkr_n < tmkr_rows)
         {
-            ArrayResize(tmkr_keys, tmkr_rows + 1, 256);
-            ArrayResize(tmkr_nets, tmkr_rows + 1, 256);
-            tmkr_keys[tmkr_rows] = ((long)OrderCloseTime() << 20) | tmkr_rows;
-            tmkr_nets[tmkr_rows] = tmkr_net;
-            tmkr_rows++;
+            tmkr_keys[tmkr_n] = ((long)tmkr_deals[tmkr_n].time << 20) | tmkr_n;
+            tmkr_nets[tmkr_n] = tmkr_net;
         }
 
+        string tmkr_entry = tmkr_deals[tmkr_n].entry;
+        if(tmkr_entry != "out" && tmkr_entry != "inout" && tmkr_entry != "out_by") continue;
         tmkr_closed++;
-        if(tmkr_net > 0.0) tmkr_won++;
-        else if(tmkr_net < 0.0) tmkr_lost++;
+        // The trade's result: this exit's net plus its volume's share of what the position paid
+        // on entry. A reversal (inout) pays both sides in its own deal.
+        double tmkr_result = tmkr_net;
+        if(tmkr_entry != "inout")
+        {
+            int tmkr_paid = position_slot(tmkr_pos_ids, tmkr_positions, tmkr_deals[tmkr_n].position_id);
+            if(tmkr_paid >= 0 && tmkr_pos_volumes[tmkr_paid] > 0.0)
+            {
+                double tmkr_share = tmkr_deals[tmkr_n].volume / tmkr_pos_volumes[tmkr_paid];
+                if(tmkr_share > 1.0) tmkr_share = 1.0;
+                tmkr_result += tmkr_pos_costs[tmkr_paid] * tmkr_share;
+            }
+        }
+        if(tmkr_result > 0.0) tmkr_won++;
+        else if(tmkr_result < 0.0) tmkr_lost++;
     }
-#endif
 
     double tmkr_running  = 0.0;
     double tmkr_peak     = 0.0;
@@ -597,6 +720,161 @@ void CTMKR_DataCollectorService::collect_session_stats(CTMKR_FinalStats* tmkr_st
     tmkr_stats.set_losing_trades(tmkr_lost);
     tmkr_stats.set_total_pnl(tmkr_pnl);
     tmkr_stats.set_max_drawdown(tmkr_drawdown);
+}
+
+//+------------------------------------------------------------------+
+//| One deal of the trade report. These thirteen fields are the ones |
+//| the customer agreed to; a new one needs their agreement first.   |
+//| Tickets are strings: a JSON number is exact only up to 2^53.     |
+//+------------------------------------------------------------------+
+CTMKR_JAVal* CTMKR_DataCollectorService::deal_to_json(const STMKR_DealRow &tmkr_deal)
+{
+    CTMKR_JAVal* tmkr_json = new CTMKR_JAVal(TMKR_JA_OBJECT);
+    if(tmkr_json == NULL) return NULL;
+
+    string tmkr_time = TimeToString(tmkr_deal.time, TIME_DATE|TIME_SECONDS);   // "yyyy.mm.dd hh:mi:ss"
+    StringReplace(tmkr_time, ".", "-");
+    StringReplace(tmkr_time, " ", "T");
+
+    add_json_string(tmkr_json, "ticket", IntegerToString(tmkr_deal.ticket));
+    add_json_string(tmkr_json, "time", tmkr_time);
+    add_json_string(tmkr_json, "symbol", tmkr_deal.symbol);
+    add_json_string(tmkr_json, "type", tmkr_deal.type);
+    add_json_string(tmkr_json, "entry", tmkr_deal.entry);
+    add_json_double(tmkr_json, "volume", tmkr_deal.volume);
+    add_json_double(tmkr_json, "price", tmkr_deal.price);
+    add_json_double(tmkr_json, "commission", tmkr_deal.commission);
+    add_json_double(tmkr_json, "swap", tmkr_deal.swap);
+    add_json_double(tmkr_json, "fee", tmkr_deal.fee);
+    add_json_double(tmkr_json, "profit", tmkr_deal.profit);
+    add_json_string(tmkr_json, "position_id", IntegerToString(tmkr_deal.position_id));
+    add_json_string(tmkr_json, "reason", tmkr_deal.reason);
+    return tmkr_json;
+}
+
+//+------------------------------------------------------------------+
+//| The session's deals the server does not hold yet, as JSON: the   |
+//| tmkr_limit lowest tickets, ascending. tmkr_stored lists the       |
+//| tickets it holds (ascending); tmkr_sent receives the tickets of  |
+//| the rows returned. A list, not the highest stored ticket alone:  |
+//| MetaTrader 4 numbers an order when it opens, so an order held for |
+//| days closes with a lower ticket than deals already stored.       |
+//+------------------------------------------------------------------+
+CTMKR_JAVal* CTMKR_DataCollectorService::collect_new_deals(long tmkr_magic, datetime tmkr_started_at,
+                                                             const long &tmkr_stored[], int tmkr_limit,
+                                                             long &tmkr_sent[])
+{
+    ArrayResize(tmkr_sent, 0);
+    CTMKR_JAVal* tmkr_list = new CTMKR_JAVal(TMKR_JA_ARRAY);
+    if(tmkr_list == NULL) return NULL;
+
+    STMKR_DealRow tmkr_deals[];
+    int  tmkr_count = read_session_deals(tmkr_magic, tmkr_started_at, tmkr_stored, tmkr_deals);
+    long tmkr_last  = 0;
+    for(int tmkr_n = 0; tmkr_n < tmkr_limit; tmkr_n++)
+    {
+        int tmkr_next = -1;   // the lowest ticket above the last one taken
+        for(int tmkr_i = 0; tmkr_i < tmkr_count; tmkr_i++)
+        {
+            if(tmkr_deals[tmkr_i].ticket <= tmkr_last) continue;
+            if(tmkr_next < 0 || tmkr_deals[tmkr_i].ticket < tmkr_deals[tmkr_next].ticket) tmkr_next = tmkr_i;
+        }
+        if(tmkr_next < 0) break;
+
+        CTMKR_JAVal* tmkr_row = deal_to_json(tmkr_deals[tmkr_next]);
+        if(tmkr_row == NULL) break;
+        tmkr_list.Add(tmkr_row);
+        tmkr_last = tmkr_deals[tmkr_next].ticket;
+        ArrayResize(tmkr_sent, tmkr_n + 1);
+        tmkr_sent[tmkr_n] = tmkr_last;
+    }
+    return tmkr_list;
+}
+
+//+------------------------------------------------------------------+
+//| One open position of the trade report: six agreed fields.        |
+//+------------------------------------------------------------------+
+void CTMKR_DataCollectorService::add_position(CTMKR_JAVal* tmkr_list, long tmkr_ticket, string tmkr_symbol,
+                                                bool tmkr_is_buy, double tmkr_volume, double tmkr_open_price,
+                                                double tmkr_profit)
+{
+    CTMKR_JAVal* tmkr_json = new CTMKR_JAVal(TMKR_JA_OBJECT);
+    if(tmkr_json == NULL) return;
+    add_json_string(tmkr_json, "ticket", IntegerToString(tmkr_ticket));
+    add_json_string(tmkr_json, "symbol", tmkr_symbol);
+    add_json_string(tmkr_json, "type", tmkr_is_buy ? "buy" : "sell");
+    add_json_double(tmkr_json, "volume", tmkr_volume);
+    add_json_double(tmkr_json, "open_price", tmkr_open_price);
+    add_json_double(tmkr_json, "profit", tmkr_profit);
+    tmkr_list.Add(tmkr_json);
+}
+
+#ifdef __MQL5__
+//+------------------------------------------------------------------+
+//| A netting account has one position per symbol, whoever trades it. |
+//| Does somebody else hold a part of this one? Its deals tell, in   |
+//| time order: an entry adds to it, and a reversal closes all of it |
+//| and opens the other side. Without its deals: maybe, so true.     |
+//+------------------------------------------------------------------+
+bool CTMKR_DataCollectorService::is_shared_position(long tmkr_position_id, long tmkr_magic)
+{
+    if(!HistorySelectByPosition(tmkr_position_id)) return true;
+    int  tmkr_total  = HistoryDealsTotal();
+    bool tmkr_shared = (tmkr_total == 0);
+    for(int tmkr_i = 0; tmkr_i < tmkr_total; tmkr_i++)
+    {
+        ulong tmkr_ticket = HistoryDealGetTicket(tmkr_i);
+        if(tmkr_ticket == 0) return true;
+        bool tmkr_own   = (HistoryDealGetInteger(tmkr_ticket, DEAL_MAGIC) == tmkr_magic);
+        long tmkr_entry = HistoryDealGetInteger(tmkr_ticket, DEAL_ENTRY);
+        if(tmkr_entry == DEAL_ENTRY_INOUT) tmkr_shared = !tmkr_own;
+        else if(tmkr_entry == DEAL_ENTRY_IN && !tmkr_own) tmkr_shared = true;
+    }
+    return tmkr_shared;
+}
+#endif
+
+//+------------------------------------------------------------------+
+//| The robot's own open positions, as JSON, at most tmkr_limit of   |
+//| them. Whenever they were opened: the session does not limit them. |
+//| On a netting account a position it shares is left out: its volume|
+//| and profit are not the robot's alone.                            |
+//+------------------------------------------------------------------+
+CTMKR_JAVal* CTMKR_DataCollectorService::collect_open_positions(long tmkr_magic, int tmkr_limit)
+{
+    CTMKR_JAVal* tmkr_list = new CTMKR_JAVal(TMKR_JA_ARRAY);
+    if(tmkr_list == NULL) return NULL;
+    int tmkr_count = 0;
+
+#ifdef __MQL5__
+    bool tmkr_netting = (AccountInfoInteger(ACCOUNT_MARGIN_MODE) != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING);
+    int tmkr_total = PositionsTotal();
+    for(int tmkr_i = 0; tmkr_i < tmkr_total && tmkr_count < tmkr_limit; tmkr_i++)
+    {
+        ulong tmkr_ticket = PositionGetTicket(tmkr_i);   // and selects it for the reads below
+        if(tmkr_ticket == 0) continue;
+        if(PositionGetInteger(POSITION_MAGIC) != tmkr_magic) continue;
+        if(tmkr_netting && is_shared_position(PositionGetInteger(POSITION_IDENTIFIER), tmkr_magic)) continue;
+        add_position(tmkr_list, (long)tmkr_ticket, PositionGetString(POSITION_SYMBOL),
+                     PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY, PositionGetDouble(POSITION_VOLUME),
+                     PositionGetDouble(POSITION_PRICE_OPEN), PositionGetDouble(POSITION_PROFIT));
+        tmkr_count++;
+    }
+#endif
+#ifdef __MQL4__
+    int tmkr_total = OrdersTotal();
+    for(int tmkr_i = 0; tmkr_i < tmkr_total && tmkr_count < tmkr_limit; tmkr_i++)
+    {
+        if(!OrderSelect(tmkr_i, SELECT_BY_POS, MODE_TRADES)) continue;
+        if(OrderMagicNumber() != tmkr_magic) continue;
+        if(OrderType() != OP_BUY && OrderType() != OP_SELL) continue;   // a pending order is not a position
+        add_position(tmkr_list, OrderTicket(), OrderSymbol(), OrderType() == OP_BUY, OrderLots(),
+                     OrderOpenPrice(), OrderProfit());
+        tmkr_count++;
+    }
+#endif
+
+    return tmkr_list;
 }
 
 #endif

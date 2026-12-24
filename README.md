@@ -52,7 +52,7 @@ For advanced developers looking to understand the underlying HTTP calls and JWT 
 ## Core Capabilities
 
 By inheriting from `CTheMarketRobo_Base`, your MQL4/MQL5 application gains:
-- **Licensing & Telemetry:** Establishes secure JWT sessions and reports live account margin, PnL, and drawdown without exposing private trade histories.
+- **Licensing & Telemetry:** Establishes secure JWT sessions and reports live account margin, PnL, and drawdown. It lists no trades unless the server asks for them (since v1.6.0), and then only this robot's own deals and open positions.
 - **Remote Configuration (EA):** Defines local variable schemas that sync directly with the web platform, allowing realtime hot-swapping of parameters without recompiling. Robot config **MUST** follow the [Robot Config Component Schema](docs/schemas/robot_config_component_schema/README.md); the Vendor Portal validates it at submission.
 - **Symbol Control (EA):** Fetches the active pairs allowed by the web interface.
 - **Config change & symbol change support (EA):** Optional. Vendors can enable or disable remote config/symbol change requests. If enabled, the SDK delivers requests to the robot and reports results in the next heartbeat; the vendor implements `IRobotConfig` (and optionally overrides `on_config_changed` / `on_symbol_changed`) only if they need this behavior.
