@@ -1,5 +1,7 @@
 # TheMarketRobo SDK Documentation
 
+> **Licence and terms:** the code is under Apache-2.0 WITH LLVM-exception (see [`LICENSE`](../LICENSE)); the [root README](../README.md#licence) says which document governs what. These guides describe the SDK and add no terms.
+
 ## Overview
 
 TheMarketRobo SDK is a comprehensive framework for building MQL4/MQL5 **Expert Advisors (EAs)** and **Custom Indicators** with built-in authentication, session management, and real-time configuration updates. The SDK supports both **MetaTrader 4** (build 600+) and **MetaTrader 5** through a single codebase with conditional compilation (`TMR_Platform.mqh`). Both product types are supported through a single base class (`CTheMarketRobo_Base`). Indicator support is included alongside EA support; indicators use the same session and heartbeat flow but do not use remote configuration or symbol change requests. **Config change support and symbol change support are not mandatory** — vendors can enable them only when needed; if disabled (or left unimplemented), the SDK simply ignores incoming change requests. The SDK simplifies development by handling authentication flows, session lifecycle, and event management behind the scenes.
@@ -305,7 +307,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
 - **IRobotConfig implementation**: Configuration schema and handling logic (Expert Advisors only; indicators do not use config)
 
 ### Customer-Provided (Input Parameters)
-- **api_key**: API key from TheMarketRobo platform. **For local testing**, generate a new **test license** from your Vendor Portal and use its API key with the staging API.
+- **api_key**: API key from TheMarketRobo platform. **For local testing**, generate a new **test license** from your Vendor Portal and use its API key with the production API (`https://api.themarketrobo.com`).
 - **magic_number**: MT4/MT5 magic number for trade identification (Expert Advisors only; indicators omit this)
 
 ### SDK Constants (Hardcoded in SDK)

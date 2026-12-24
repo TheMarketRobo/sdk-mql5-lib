@@ -8,7 +8,7 @@ The SDK acts as middleware between Server and Robot/Indicator:
 Server ↔ SDK ↔ Robot/Indicator (Developer's EA or Custom Indicator Code)
 ```
 
-- **Server ↔ SDK**: HTTP/JSON communication with JWT authentication over endpoints under `SDK_API_BASE_URL` (e.g. `https://api.staging.themarketrobo.com`)
+- **Server ↔ SDK**: HTTP/JSON communication with JWT authentication over endpoints under `SDK_API_BASE_URL` (e.g. `https://api.themarketrobo.com`)
 - **SDK ↔ Robot/Indicator**: Internal MQL4/MQL5 callbacks and method calls
 - **Robot/Indicator**: Developer's EA or Custom Indicator code; Robots use configuration objects (`IRobotConfig`), Indicators do not
 

@@ -20,7 +20,7 @@ This document provides a comprehensive explanation of the `/end` endpoint flow f
 ### HTTP Request Format
 
 **Endpoint:** `POST {SDK_API_BASE_URL}/robot/end`  
-(e.g. `POST https://api.staging.themarketrobo.com/robot/end`)  
+(e.g. `POST https://api.themarketrobo.com/robot/end`)  
 **Authorization:** `Bearer <jwt_token>`  
 **Content-Type:** `application/json`
 
