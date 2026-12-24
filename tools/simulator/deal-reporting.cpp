@@ -180,6 +180,8 @@ static std::string without_trades(const std::string &body)   // what the SDK sen
     const size_t at = body.find(",\"deals\":[");
     return at == std::string::npos ? body : body.substr(0, at) + "}";
 }
+static const Reply WRONG_SEQUENCE = {409, "{\"context\":{\"expected_sequence\":9}}"};
+static std::string with_sequence_9(const std::string &body) { return "{\"sequence\":9" + body.substr(body.find(',')); }
 static std::string range(long from, long to)
 { std::string out; for(long t = from; t <= to; t++) out += (out.empty() ? "" : ",") + std::to_string(t); return out; }
 static std::string fields(const std::string &body = last_body())   // the names at a body's top level, in order
@@ -490,7 +492,7 @@ static void a_failed_beat()
             beat(robot);
             telemetry = on();
             expect_eq(fields(), PLAIN, "the next beat goes without trades");
-            if(code < 500) expect_eq(last_body(), without_trades(refused), "it is the same beat, as v1.5.0 sends it");
+            expect_eq(last_body(), without_trades(refused), "it is the same beat, as v1.5.1 sends it");
         }
         expect(terminal.removed == 0 && robot.terminations == 0, "the robot keeps its session");
     }
@@ -498,12 +500,15 @@ static void a_failed_beat()
     Robot robot;
     robot.on_init("key"_s, MAGIC);
     close_trade(1);
-    next_replies = {Reply{409, "{\"context\":{\"expected_sequence\":9}}"}};
+    next_replies = {WRONG_SEQUENCE};
     beat(robot);
+    const std::string refused = last_body();
     close_trade(2);
+    telemetry = on("\"1\"");
     beat(robot);
-    expect_eq(sent(), "1,2", "sent again with the right sequence");
-    expect(last_body().find("{\"sequence\":9,") == 0, "sequence 9");
+    expect_eq(last_body(), with_sequence_9(refused), "sent again as it was, with the sequence the server expects");
+    beat(robot);
+    expect_eq(sent(), "2", "its deal is stored, and the newer one follows");
     for(int code : {-1, 422, 503})
     {
         begin("a session that one failure ends, " + std::to_string(code), on());
@@ -544,9 +549,11 @@ static void a_failed_beat()
 }
 static void a_change_is_made_once()
 {
-    for(int code : {-1, 400, 401, 413, 422, 429})
+    for(const Reply &refusal : {Reply{-1, "{}"}, Reply{400, "{}"}, Reply{401, "{}"}, WRONG_SEQUENCE, Reply{409, "{}"},
+                                Reply{409, ""}, Reply{413, "{}"}, Reply{422, "{}"}, Reply{429, "{}"}, Reply{500, "{}"},
+                                Reply{503, "{}"}})
     {
-        begin("the results of a change, answered " + std::to_string(code), on());
+        begin("the results of a change, answered " + std::to_string(refusal.code) + " " + refusal.body, on());
         Robot robot;
         robot.on_init("key"_s, MAGIC);
         close_trade(1);
@@ -558,12 +565,13 @@ static void a_change_is_made_once()
         };
         telemetry = on() + CHANGES;     // with every answer, until the results are in
         beat(robot);
-        next_replies = {Reply{code, "{}"}};
+        next_replies = {refusal};
         beat(robot);
         const std::string refused = last_body();
         expect_eq(fields(), WITH_RESULTS, "the results go out with the trades");
         beat(robot);
-        expect_eq(last_body(), without_trades(refused), "and again without them");
+        if(refusal.code != 409) expect_eq(last_body(), without_trades(refused), "and again without them");
+        else expect_eq(last_body(), refusal.body == WRONG_SEQUENCE.body ? with_sequence_9(refused) : refused, "and again whole");
         expect(changes_made == 1, "the robot is changed " + std::to_string(changes_made) + " times");
         beat(robot);
         expect_eq(fields(), REPORTING, "then the results are in");

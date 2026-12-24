@@ -581,7 +581,7 @@ The SDK maintains an internal cache to handle token expiration scenarios:
    - POST to **`/robot/heartbeat`** (relative to `SDK_API_BASE_URL`) with Bearer token
    - Payload: sequence (monotonic), timestamp (ISO 8601 via **TimeLocal()**-derived value so heartbeats continue when market is closed), dynamic_data, and for Robots optional config_change_results, symbols_change_results, deals and positions
    - On 200: process response (interval, termination_requested, change requests and trade report for Robots); increment sequence; clear pending results; use **TimeLocal()** for next send time
-   - On 409: read context.expected_sequence or context.current_sequence; sync sequence; reset confirmation state; retry on next interval
+   - On 409: read context.expected_sequence or context.current_sequence; sync sequence; replace only the waiting heartbeat's sequence; retry on next interval. On a 5xx or a transport failure the waiting heartbeat is sent again with the change results it carries (sdk-mql5-lib #38), and without its deals and positions
 
 ### Response Processing
 

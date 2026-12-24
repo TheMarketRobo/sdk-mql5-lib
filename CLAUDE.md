@@ -95,6 +95,11 @@ extensions.worktreeConfig`.) `tools/install-hooks.sh` detects the submodule case
 bug in hub and re-copy — never in place. The verb also red-proves the hook (a bad subject must be
 REFUSED) and runs `tools/lint-workflows.sh` (`actionlint` + `zizmor --pedantic` against the
 shrink-only `.github/zizmor-baseline.txt`); both are local-only and labelled as such in its header.
+So is `session-continuity`, `tools/test-session-continuity.sh` (#38, #39): a heartbeat refused with
+a 409 or a 5xx is kept and sent again with the change results it carries, a 409 changing only its
+sequence number (deleting it made the robot apply a config or symbol change twice), and a session
+started before the terminal's first quote gets its server start time at that quote, so
+`final_stats` counts its trades.
 So is `final-stats`, `tools/test-final-stats.sh` (T-55b, trade-feature-wave-1 Phase 18): a
 structural read of the headers that `POST /robot/end` sends the contract's `{reason, final_stats}`
 and that `final_stats.total_trades` is the session's closed-deal count. And so is `sdk-identity`,

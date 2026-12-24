@@ -101,7 +101,7 @@ The SDK sends requests to the following paths **relative to the base URL** (no l
 2. Build payload: sequence (m_sequence + 1), timestamp (ISO 8601), dynamic_data; for Robots add config_change_results and symbols_change_results when pending, and deals and positions while the server asks for them
 3. Send POST to `/robot/heartbeat` with Bearer token
 4. On 200: increment sequence, update last heartbeat time (TimeLocal()), clear pending results (Robots), process heartbeat_interval_seconds, termination_requested (status + termination_reason), robot_config_change_request, session_symbols_change_request, telemetry (Robots only)
-5. On 409: handle sequence error (context.expected_sequence or context.current_sequence), sync sequence, reset confirmation state, retry next interval
+5. On 409: handle sequence error (context.expected_sequence or context.current_sequence), sync sequence, keep the waiting heartbeat with only its sequence replaced, retry next interval. A 5xx or a transport failure keeps it too: it is sent again with the change results it carries (sdk-mql5-lib #38), and without its deals and positions
 
 ### On `/robot/refresh`:
 1. Send current JWT in body as `jwt_token` and as `Authorization: Bearer <current_jwt>`

@@ -55,6 +55,19 @@
 //     and all else a robot sends is what it sends with the report off.
 //   - robot-end's final_stats counts the same rows; its totals are unchanged.
 //   Additive on the wire: MIN_REQUIRED_SDK_VERSION unchanged.
+// v1.5.1 (2026-12-24) — a refused heartbeat is sent again whole, and a
+//   session started before the first quote knows when it began.
+//   - A heartbeat the server refused with a 409 or a 5xx, or that never
+//     reached it, is kept and sent again with the config and symbol change
+//     results it carries; a 409 changes only its sequence number. The SDK
+//     used to delete it and build a new one without them, so the server,
+//     still waiting for them, sent the change again and the robot applied
+//     it twice (sdk-mql5-lib #38).
+//   - TimeCurrent() is 0 until the terminal's first quote, so a session
+//     started before it had no start time and final_stats counted none of
+//     its trades. The start is now worked out at that first quote from this
+//     computer's clock (sdk-mql5-lib #39).
+//   Additive: MIN_REQUIRED_SDK_VERSION unchanged.
 // v1.5.0 (2026-12-13) — one version, a shared magic number shown, quiet by
 //   default.
 //   - The version is this define and nothing else: the WinINet user agent
