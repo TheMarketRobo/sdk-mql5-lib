@@ -12,7 +12,7 @@
 # ── WHY ONLY commit-msg, AND NO pre-commit / pre-push ────────────────────────────────
 # The same stance as the wrapper repo, for the same reason plus one of its own. The
 # wrapper's tiers 1–2 were skipped because the stock MetaQuotes sources it carried until
-# v1.5.2 were UTF-16LE + CRLF and the fleet's text hooks would rewrite and corrupt them.
+# v1.6.1 were UTF-16LE + CRLF and the fleet's text hooks would rewrite and corrupt them.
 # This repo's own 29 .mqh files are UTF-8, so it never had that hazard, and there is
 # nothing here for a pre-commit hook to DO: no linter, no formatter, no compiler
 # (MetaEditor is the only thing that builds .mqh, and it is not on any laptop's PATH).
