@@ -372,9 +372,16 @@ bool CTMKR_HeartbeatManager::handle_sequence_error(const CTMKR_JAVal &error_resp
                   expected, ", m_sequence set to: ", m_sequence);
     }
     
-    // Clear pending state so next heartbeat builds fresh payload with correct sequence
-    reset_confirmation_state();
-    
+    // Keep the waiting heartbeat and give it the sequence the server expects. It may carry
+    // config or symbol change results: deleting it deleted them too, so the server, still
+    // waiting for them, sent the change again and the robot made it twice (sdk-mql5-lib #38).
+    if(m_waiting_for_confirmation && CheckPointer(m_pending_heartbeat_data) != POINTER_INVALID)
+    {
+        CTMKR_JAVal* tmkr_sequence_node = m_pending_heartbeat_data["sequence"];
+        if(CheckPointer(tmkr_sequence_node) != POINTER_INVALID)
+            tmkr_sequence_node.set_long(m_sequence + 1);
+    }
+
     return true;
 }
 

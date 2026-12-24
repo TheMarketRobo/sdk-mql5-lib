@@ -362,7 +362,10 @@ void CTMKR_Context::on_timer()
         if(SDKShouldLogDebug()) Print("SDK Debug: on_timer() - Session is NOT ACTIVE, skipping heartbeat");
         return;
     }
-    
+
+    // A session started before the terminal's first quote gets its server start time at that quote.
+    session_manager.settle_start_time();
+
     // Check if token needs refresh
     if(token_manager.should_refresh_token())
     {
@@ -460,15 +463,14 @@ void CTMKR_Context::on_timer()
             }
             else
             {
+                // The waiting heartbeat is sent again as it is: a fresh one would carry the same
+                // sequence and lose the change results it holds (sdk-mql5-lib #38).
                 if(SDKShouldLogWarning()) Print("SDK Warning: Could not sync sequence from server response");
-                // Reset state anyway to try again
-                heartbeat_manager.reset_confirmation_state();
             }
         }
         else
         {
-            if(SDKShouldLogWarning()) Print("SDK Warning: No JSON body in 409 response, resetting state");
-            heartbeat_manager.reset_confirmation_state();
+            if(SDKShouldLogWarning()) Print("SDK Warning: No JSON body in 409 response; the waiting heartbeat is sent again");
         }
     }
     else
@@ -497,11 +499,11 @@ void CTMKR_Context::on_timer()
             return;
         }
         
-        // For transient errors (5xx, network issues), reset state to allow retry
+        // A transient error (5xx, network) keeps the waiting heartbeat, as every other failure
+        // does: it is sent again with the change results it carries (sdk-mql5-lib #38).
         if(response.code >= 500 || response.code == 0)
         {
             if(SDKShouldLogInfo()) Print("SDK Info: Transient error, will retry heartbeat (failure count: ", m_consecutive_heartbeat_failures, "/", m_options.get_max_heartbeat_failure_intervals(), ")");
-            heartbeat_manager.reset_confirmation_state();
         }
     }
     
@@ -526,6 +528,7 @@ void CTMKR_Context::terminate(ENUM_TMKR_END_REASON tmkr_reason, string tmkr_deta
             {
                 long tmkr_magic = 0;   // an indicator places no trades
                 if(!is_indicator()) tmkr_magic = session_manager.get_magic_number();
+                session_manager.settle_start_time();   // a quote may have come since the last timer
                 data_collector.collect_session_stats(stats, tmkr_magic, session_manager.get_session_started_at());
             }
         }

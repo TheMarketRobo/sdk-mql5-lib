@@ -46,6 +46,11 @@
 #   |                 | already makes running it on every workflow edit a standing local |
 #   |                 | duty. ⚠️ If it is ever promoted to a CI job it joins             |
 #   |                 | required-checks `needs:` and this header in the SAME PR.        |
+#   | session-        | tools/test-session-continuity.sh (#38, #39): a heartbeat a 409  |
+#   | continuity      | or a 5xx refused is sent again with its change results, a 409   |
+#   |                 | changing only its sequence; a session started before the first |
+#   |                 | quote gets its start at that quote, so final_stats counts its   |
+#   |                 | trades. Structural, local-only, like final-stats.               |
 #   | final-stats     | tools/test-final-stats.sh — T-55b (trade-feature-wave-1 P18):   |
 #   |                 | POST /robot/end sends the contract's {reason, final_stats}, and |
 #   |                 | final_stats.total_trades is the session's closed-deal count.    |
@@ -220,6 +225,11 @@ gate_commit_msg_hook() {
 gate_workflow_lint() { bash "$ROOT/tools/lint-workflows.sh"; }
 
 # ---------------------------------------------------------------------------
+# session-continuity — a refused heartbeat, a start before the first quote. LOCAL-ONLY.
+# ---------------------------------------------------------------------------
+gate_session_continuity() { bash "$ROOT/tools/test-session-continuity.sh"; }
+
+# ---------------------------------------------------------------------------
 # final-stats — T-55b, the end-of-session contract read from the headers. LOCAL-ONLY.
 # ---------------------------------------------------------------------------
 gate_final_stats() { bash "$ROOT/tools/test-final-stats.sh"; }
@@ -265,6 +275,7 @@ run_gate "secret-defaults"  gate_secret_defaults
 run_gate "commitlint"       gate_commitlint
 run_gate "commit-msg-hook"  gate_commit_msg_hook
 run_gate "workflow-lint"    gate_workflow_lint
+run_gate "session-continuity" gate_session_continuity
 run_gate "final-stats"      gate_final_stats
 run_gate "sdk-identity"     gate_sdk_identity
 run_gate "licence-redproof" gate_licence_redproof
