@@ -19,7 +19,7 @@ This document provides a comprehensive explanation of the `/refresh` endpoint fl
 ### HTTP Request Format
 
 **Endpoint:** `POST {SDK_API_BASE_URL}/robot/refresh`  
-(e.g. `POST https://api.staging.themarketrobo.com/robot/refresh`)  
+(e.g. `POST https://api.themarketrobo.com/robot/refresh`)  
 **Content-Type:** `application/json`  
 **Authorization:** `Bearer <current_jwt_token>` (SDK sends the current token in the header and in the body)
 

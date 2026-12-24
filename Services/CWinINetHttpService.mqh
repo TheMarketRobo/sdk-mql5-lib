@@ -1,13 +1,19 @@
 //+------------------------------------------------------------------+
 //|                                          CWinINetHttpService.mqh |
-//|                        Copyright 2024, The Market Robo Inc.      |
+//|                        Copyright 2024, TMKR Global, LLC          |
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //  WinINet.dll-based HTTP service for use in Custom Indicators where
 //  the built-in WebRequest() is blocked (MQL5 error 4014).
 //
 //  Adapted from WinINet.mqh v1.7 by Geraked (MIT License).
 //  https://github.com/geraked/metatrader5/blob/master/Include/WinINet.mqh
+//
+//  Upstream copyright: Copyright (c) 2023-2024 Geraked
+//  The upstream MIT notice is reproduced in full in THIRD-PARTY-NOTICES.md,
+//  and it travels with this file. LICENSE covers this repository's changes
+//  to the file, not the upstream code.
 //+------------------------------------------------------------------+
 #ifndef CWININET_HTTP_SERVICE_MQH
 #define CWININET_HTTP_SERVICE_MQH
@@ -84,8 +90,8 @@ int  InternetReadFile(long hFile, uchar &lpBuffer[], int dwNumberOfBytesToRead, 
 
 //+------------------------------------------------------------------+
 //| Parse an HTTPS URL into host and path components.                |
-//| Input:  "https://api.staging.themarketrobo.com"                  |
-//| Output: host = "api.staging.themarketrobo.com", path = "/"       |
+//| Input:  "https://api.themarketrobo.com"                          |
+//| Output: host = "api.themarketrobo.com", path = "/"               |
 //+------------------------------------------------------------------+
 bool WinINetParseUrl(const string url, string &host, string &path, int &port)
 {

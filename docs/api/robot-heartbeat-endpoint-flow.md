@@ -20,7 +20,7 @@ This document provides a comprehensive explanation of the `/heartbeat` endpoint 
 ### HTTP Request Format
 
 **Endpoint:** `POST {SDK_API_BASE_URL}/robot/heartbeat`  
-(e.g. `POST https://api.staging.themarketrobo.com/robot/heartbeat`)  
+(e.g. `POST https://api.themarketrobo.com/robot/heartbeat`)  
 **Authorization:** `Bearer <jwt_token>`  
 **Content-Type:** `application/json`
 

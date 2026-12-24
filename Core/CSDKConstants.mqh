@@ -1,8 +1,9 @@
 //+------------------------------------------------------------------+
 //|                                               CSDKConstants.mqh |
-//|                        Copyright 2024, The Market Robo Inc.      |
+//|                        Copyright 2024, TMKR Global, LLC          |
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 #ifndef CSDK_CONSTANTS_MQH
 #define CSDK_CONSTANTS_MQH
 
@@ -71,6 +72,14 @@
 //     SDK_LOG_ALL), so a product that never sets one no longer prints its
 //     request and response bodies into the customer's Experts log. Full
 //     verbosity is a development opt-in: SDKSetLogLevel(SDK_LOG_ALL).
+//   - Licence (gap 17, block B2): from the release that carries it, the SDK
+//     ships a LICENSE file (Apache-2.0 WITH LLVM-exception) and a
+//     THIRD-PARTY-NOTICES.md for the adapted WinINet transport; every header
+//     names TMKR Global, LLC and carries an SPDX line, and the guides no
+//     longer name the retired staging host. Comments and documents only: no
+//     code line changed. If a tag with this number is published before the
+//     licence is merged, this line moves to the next version in every
+//     version site, never to a moved tag.
 //   Additive on the wire: MIN_REQUIRED_SDK_VERSION unchanged.
 // v1.4.6 (2026-12-13) — a trade is won or lost on its whole result.
 //   robot-end's winning_trades / losing_trades judged an MQL5 trade on
@@ -281,13 +290,15 @@
  * The base URL for TheMarketRobo API. This is a hardcoded SDK constant
  * and is NOT configurable by the robot programmer or customer.
  *
- * Default: PRODUCTION. To target staging, define TMKR_STAGING before
- * including the SDK and recompile. This compile-time gate prevents
- * accidental connections to the wrong environment while ensuring shipped
- * production robots default to production.
+ * Default: PRODUCTION. TMKR_STAGING is kept only so that code which
+ * defines it still compiles: the staging environment is NOT SERVED (it
+ * was decommissioned), so a build that defines it cannot connect. Develop
+ * in the Strategy Tester (no key needed) or against production with a
+ * test license. This compile-time gate still ensures shipped robots
+ * default to production.
  *
  *   Production (default):    https://api.themarketrobo.com
- *   Staging  (TMKR_STAGING): https://api.staging.themarketrobo.com
+ *   Staging  (TMKR_STAGING): https://api.staging.themarketrobo.com  (not served)
  */
 #ifdef TMKR_STAGING
    #define TMKR_API_BASE_URL "https://api.staging.themarketrobo.com"

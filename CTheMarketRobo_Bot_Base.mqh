@@ -1,8 +1,9 @@
 //+------------------------------------------------------------------+
 //|                                     CTheMarketRobo_Bot_Base.mqh |
-//|                        Copyright 2024, The Market Robo Inc.      |
+//|                        Copyright 2024, TMKR Global, LLC          |
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 /**
  * @file CTheMarketRobo_Bot_Base.mqh
  * @brief Backwards-compatibility alias for CTheMarketRobo_Base.

@@ -2,6 +2,19 @@
 
 This directory contains `TheMarketRobo` MQL4/MQL5 Software Development Kit (SDK). It provides an object-oriented, clean interface to interact with TheMarketRobo ecosystem securely and reliably from within the MetaTrader 4 (build 600+) or MetaTrader 5 terminal.
 
+## Licence
+
+The code in this repository is licensed under Apache-2.0 WITH LLVM-exception: see [`LICENSE`](LICENSE). A product distributed through TheMarketRobo also follows the [Programmer Obligations](docs/PROGRAMMER_OBLIGATIONS.md), which the vendor accepted when joining. The TheMarketRobo name and logo are not licensed.
+
+The licence applies from the first release that carries the `LICENSE` file; earlier releases carry none. Which document governs what:
+
+| Document | What it governs | Whom it binds |
+|---|---|---|
+| [`LICENSE`](LICENSE) | What anyone may do with the code in this repository | Everyone |
+| [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) | The upstream MIT notice for `Services/CWinINetHttpService.mqh`, which adapts a third party's file; `LICENSE` covers our changes to it only | Anyone who redistributes that file |
+| [`docs/PROGRAMMER_OBLIGATIONS.md`](docs/PROGRAMMER_OBLIGATIONS.md) | What a product distributed through TheMarketRobo must do | Vendors, who accepted it when joining |
+| The guides under [`docs/`](docs/README.md) | How to use the SDK; they add no terms | — |
+
 ## Automatic SDK Integration Tool
 
 **New:** TheMarketRobo provides an **AI-powered SDK Integration Tool** in the Vendor Portal that can automatically integrate the SDK into your existing MQL4/MQL5 source code.
@@ -30,7 +43,7 @@ The SDK is heavily documented. Whether you are building an Expert Advisor or a C
 3. 🚀 **[Quick Start](docs/QUICK_START.md)** - 5-minute integration templates if you just want to get up and running quickly.
 4. 📚 **[API Reference](docs/API_REFERENCE.md)** - Raw documentation on the `CTheMarketRobo_Base` class and its lifecycle hooks.
 5. 🏗️ **[Architecture Overview](docs/README.md)** - Deep dive into how the SDK structures its state and syncs with the server.
-6. ⚖️ **[Programmer Obligations](PROGRAMMER_OBLIGATIONS.md)** - Legal obligations and prohibited conduct when using the SDK and distributing products via The Market Robo.
+6. ⚖️ **[Programmer Obligations](docs/PROGRAMMER_OBLIGATIONS.md)** - Legal obligations and prohibited conduct for a product distributed through The Market Robo.
 7. ✅ **[Indicator Integration Checklist](docs/INDICATOR_INTEGRATION_CHECKLIST.md)** - **Indicators only.** Pre-release checklist: code structure, programmer obligations, and testing all server-connection scenarios with a test license.
 8. 🔄 **[MQL4 Cross-Platform & Indicator Security](docs/MQL4_CROSS_PLATFORM.md)** - How the SDK supports both MQL4 and MQL5 from a single codebase: sentinel pattern, platform differences, and the 3-layer secure indicator termination model.
 
@@ -46,10 +59,10 @@ By inheriting from `CTheMarketRobo_Base`, your MQL4/MQL5 application gains:
 
 ## Programmer Obligations
 
-**By using this SDK you agree to the [Programmer Obligations and Prohibited Conduct](PROGRAMMER_OBLIGATIONS.md).** In particular:
+**A product distributed through TheMarketRobo follows the [Programmer Obligations and Prohibited Conduct](docs/PROGRAMMER_OBLIGATIONS.md), which the vendor accepted when joining.** In particular:
 
 - **No vendor or third-party redirects.** You must not include any name, link, or address in the product that redirects the customer to the vendor or any third party. The product must always be identified as **The Market Robo** app with the sole official URL **https://www.themarketrobo.com/**.
-- **No time- or condition-based third-party promotion.** You must not implement any function or behaviour that triggers after a certain time or condition (e.g. alerts or messages) that introduce or promote third parties or other programmers. See [PROGRAMMER_OBLIGATIONS.md](PROGRAMMER_OBLIGATIONS.md) for the full list of prohibited acts and legal effect.
+- **No time- or condition-based third-party promotion.** You must not implement any function or behaviour that triggers after a certain time or condition (e.g. alerts or messages) that introduce or promote third parties or other programmers. See [PROGRAMMER_OBLIGATIONS.md](docs/PROGRAMMER_OBLIGATIONS.md) for the full list of prohibited acts and legal effect.
 
 ## DLL Usage (Indicators Only)
 

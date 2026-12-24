@@ -1,12 +1,13 @@
 //+------------------------------------------------------------------+
 //|                                                 IRobotConfig.mqh |
-//|                        Copyright 2024, The Market Robo Inc.      |
+//|                        Copyright 2024, TMKR Global, LLC          |
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 #ifndef IROBOT_CONFIG_MQH
 #define IROBOT_CONFIG_MQH
 
-#property copyright "Copyright 2024, The Market Robo Inc."
+#property copyright "Copyright 2024, TMKR Global, LLC"
 #property link      "https://themarketrobo.com"
 #property version   "1.00"
 #property strict
