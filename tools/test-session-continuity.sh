@@ -14,8 +14,8 @@
 #      of 0. The start is now worked out at the first quote from this computer's clock, and
 #      every call of collect_session_stats() settles it first.
 #
-# The behavioural proof is the simulator of the SDK's v1.6.0 branch (tools/simulator,
-# a_change_is_made_once() with 409, 500 and 503), which this branch does not hold yet.
+# The behavioural proof is the simulator (tools/simulator, a_change_is_made_once() with 409, 500
+# and 503), which tools/test-deal-reporting.sh runs.
 #
 # Local-only: tools/verify-local.sh runs it and labels it so. Exit 0 = pass, 1 = fail.
 

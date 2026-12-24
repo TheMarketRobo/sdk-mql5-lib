@@ -412,8 +412,9 @@ void CTMKR_Context::on_timer()
     if(CheckPointer(response) == POINTER_INVALID)
     {
         Print("SDK Error: Heartbeat request failed - NULL response");
+        bool tmkr_had_trades = heartbeat_manager.pause_trade_report();
         m_consecutive_heartbeat_failures++;
-        if(m_consecutive_heartbeat_failures >= m_options.get_max_heartbeat_failure_intervals())
+        if(!tmkr_had_trades && m_consecutive_heartbeat_failures >= m_options.get_max_heartbeat_failure_intervals())
         {
             TMKRErrorCoded(TMKR_ERR_4002,
                   "Connection lost — " + IntegerToString(m_consecutive_heartbeat_failures) +
@@ -479,8 +480,10 @@ void CTMKR_Context::on_timer()
                        "Heartbeat failed with HTTP code " + (string)response.code + ".");
         Print("SDK Error: Response body: ", TmrRedactForLog(response.body));
         
+        // A heartbeat with trades never ends the session: the next one, without them, decides.
+        bool tmkr_had_trades = heartbeat_manager.pause_trade_report();
         m_consecutive_heartbeat_failures++;
-        if(m_consecutive_heartbeat_failures >= m_options.get_max_heartbeat_failure_intervals())
+        if(!tmkr_had_trades && m_consecutive_heartbeat_failures >= m_options.get_max_heartbeat_failure_intervals())
         {
             TMKRErrorCoded(TMKR_ERR_4002,
                   "Connection lost — " + IntegerToString(m_consecutive_heartbeat_failures) +

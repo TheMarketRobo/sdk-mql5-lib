@@ -17,13 +17,17 @@
 #      free text again;
 #   4. final_stats.total_trades is the closed-deal count: terminate() fills the stats with
 #      the data collector's collect_session_stats() before end_session(), and that method
-#      counts, per dialect, the session's exit deals (MQL5) or closed market orders (MQL4)
-#      carrying the robot's magic number, into the one variable set_total_trades() reads;
+#      counts the exits among the rows read_session_deals() yields, into the one variable
+#      set_total_trades() reads. The rows are, per dialect, the session's deals (MQL5) or
+#      closed market orders (MQL4) carrying the robot's magic number, and the count is one
+#      loop for both dialects (v1.6.0, when the trade report began to share the rows);
 #   5. both ways a session begins (start_session, resume_session) record its start time;
-#   6. a trade is won or lost on its whole result (sdk-mql5-lib #30): on MQL5 a deal's net
-#      adds the fee (DEAL_FEE), and an exit is judged on its net plus its volume's share of
-#      the commission and fee its position paid on entry; on MQL4 an order's commission
-#      already covers both sides, so the order's net is the result.
+#   6. a trade is won or lost on its whole result (sdk-mql5-lib #30): each row's money fields
+#      are read from the platform's own properties, a deal's net adds the fee (DEAL_FEE on
+#      MQL5), and an exit is judged on its net plus its volume's share of the commission and
+#      fee its position paid on entry; on MQL4 an order's commission already covers both
+#      sides, so an order is one "out" row, no row is an entry, and the order's net is the
+#      result.
 #
 # Local-only: tools/verify-local.sh runs it and labels it so. Exit 0 = pass, 1 = fail.
 
@@ -77,6 +81,11 @@ def body(text, signature):
 def region(text, macro):
     """Every `#ifdef <macro>` region of ``text``, joined (no nested #ifdef inside)."""
     return "\n".join(re.findall(r"#ifdef\s+" + macro + r"\b(.*?)#(?:else|endif)", text, flags=re.S))
+
+
+def fields(text):
+    """{field: expression} for every `rows[n].field = expression;` of ``text``."""
+    return {k: " ".join(v.split()) for k, v in re.findall(r"\w+\[\w+\]\.(\w+)\s*=\s*([^;]+);", text)}
 
 
 session = code("Core/CSessionManager.mqh")
@@ -139,15 +148,29 @@ check(collect != "", "CTMKR_DataCollectorService::collect_session_stats is defin
 counted = re.findall(r"set_total_trades\(\s*(\w+)\s*\)", collect)
 check(len(counted) == 1, f"one set_total_trades() call, from a counter ({counted})")
 counter = counted[0] if counted else "\x00"
-mql5, mql4 = region(collect, "__MQL5__"), region(collect, "__MQL4__")
-check(all(t in mql5 for t in ("HistorySelect(", "HistoryDealsTotal()", "HistoryDealGetTicket(",
-                              "DEAL_MAGIC", "DEAL_ENTRY_OUT", "DEAL_ENTRY_INOUT", "DEAL_ENTRY_OUT_BY")),
-      "MQL5 reads the session's deals by magic number and keeps the exit deals")
-check(all(t in mql4 for t in ("OrdersHistoryTotal()", "MODE_HISTORY", "OrderMagicNumber()",
-                              "OrderCloseTime()", "OP_BUY", "OP_SELL")),
-      "MQL4 reads the closed market orders by magic number and close time")
-check(re.search(rf"\b{counter}\+\+", mql5) is not None and re.search(rf"\b{counter}\+\+", mql4) is not None,
-      f"both dialects count each closed trade into `{counter}`, the value set_total_trades() sends")
+rows = body(collector, r"int\s+CTMKR_DataCollectorService::read_session_deals\s*\(") or ""
+check(len(re.findall(r"\bread_session_deals\(", collect)) == 1 and "#ifdef" not in collect,
+      "it counts the rows of read_session_deals(), in one loop for both dialects")
+mql5, mql4 = region(rows, "__MQL5__"), region(rows, "__MQL4__")
+row5, row4 = fields(mql5), fields(mql4)
+check(all(t in mql5 for t in ("HistorySelect(", "HistoryDealsTotal()", "HistoryDealGetTicket("))
+      and re.search(r"DEAL_MAGIC\s*\)\s*!=\s*tmkr_magic\s*\)\s*continue;", mql5) is not None
+      and re.search(r"!=\s*DEAL_TYPE_BUY\s*&&\s*\w+\s*!=\s*DEAL_TYPE_SELL\s*\)\s*continue;", mql5) is not None,
+      "MQL5's rows are the session's buy and sell deals with the robot's magic number")
+entries = dict(re.findall(r"case\s+DEAL_ENTRY_(\w+)\s*:\s*return\s+\"(\w+)\"", collector))
+check(entries == {"IN": "in", "OUT": "out", "INOUT": "inout", "OUT_BY": "out_by"}
+      and "get_deal_entry_string(" in row5.get("entry", "") and "DEAL_ENTRY)" in row5.get("entry", ""),
+      f"MQL5's rows name their DEAL_ENTRY ({entries})")
+check(all(t in mql4 for t in ("OrdersHistoryTotal()", "MODE_HISTORY"))
+      and re.search(r"OrderMagicNumber\(\)\s*!=\s*tmkr_magic\s*\)\s*continue;", mql4) is not None
+      and re.search(r"!=\s*OP_BUY\s*&&\s*OrderType\(\)\s*!=\s*OP_SELL\s*\)\s*continue;", mql4) is not None
+      and re.search(r"OrderCloseTime\(\)\s*<\s*tmkr_started_at\s*\)\s*continue;", mql4) is not None
+      and row4.get("entry") == '"out"',
+      "MQL4's rows are the closed market orders by magic number and close time, each an exit")
+exits = re.search(r'if\(\s*(\w+)\s*!=\s*"out"\s*&&\s*\1\s*!=\s*"inout"\s*&&\s*\1\s*!=\s*"out_by"\s*\)\s*continue;\s*'
+                  rf"{counter}\+\+", collect)
+check(exits is not None and len(re.findall(rf"\b{counter}\+\+", collect)) == 1,
+      f"each exit row counts once into `{counter}`, the value set_total_trades() sends")
 
 print("5. the session start is recorded")
 for fn in ("start_session", "resume_session"):
@@ -156,34 +179,37 @@ for fn in ("start_session", "resume_session"):
           f"{fn} records the session's start (server time)")
 
 print("6. a trade is won or lost on its whole result")
-deal_net = re.search(r"double\s+(\w+)\s*=\s*(HistoryDealGetDouble\([^;]*DEAL_PROFIT[^;]*);", mql5)
-check(deal_net is not None and all(f"DEAL_{k}" in deal_net.group(2) for k in ("SWAP", "COMMISSION", "FEE")),
-      "MQL5's deal net is profit + swap + commission + fee (DEAL_FEE)")
-net5 = deal_net.group(1) if deal_net else "\x00"
-check(re.search(r"\+=\s*HistoryDealGetDouble\(\s*\w+\s*,\s*DEAL_COMMISSION\s*\)\s*"
-                r"\+\s*HistoryDealGetDouble\(\s*\w+\s*,\s*DEAL_FEE\s*\)", mql5) is not None
-      and all(t in mql5 for t in ("DEAL_ENTRY_IN", "DEAL_POSITION_ID", "DEAL_VOLUME")),
-      "MQL5 gathers each position's entry commission + fee and entry volume by DEAL_POSITION_ID")
+money = ("profit", "swap", "commission", "fee")
+check(all(re.fullmatch(rf"HistoryDealGetDouble\(\s*\w+\s*,\s*DEAL_{k.upper()}\s*\)", row5.get(k, "")) for k in money + ("volume",))
+      and "DEAL_POSITION_ID" in row5.get("position_id", "") and "DEAL_TIME" in row5.get("time", ""),
+      "MQL5's rows read profit, swap, commission, fee (DEAL_FEE), volume, position and time from the deal")
+check([row4.get(k) for k in money + ("time",)]
+      == ["OrderProfit()", "OrderSwap()", "OrderCommission()", "0.0", "OrderCloseTime()"],
+      "MQL4's rows read profit, swap, commission (it covers both sides) and close time from the order")
+net = re.search(r"double\s+(\w+)\s*=\s*(\w+\[\w+\])\.profit\s*\+\s*\2\.swap\s*\+\s*\2\.commission\s*\+\s*\2\.fee\s*;", collect)
+check(net is not None, "a deal's net is profit + swap + commission + fee")
+net_name = net.group(1) if net else "\x00"
+check(re.search(r'\.entry\s*!=\s*"in"\s*\)\s*continue;', collect) is not None
+      and re.search(r"\+=\s*(\w+\[\w+\])\.commission\s*\+\s*\1\.fee\s*;", collect) is not None
+      and re.search(r"\+=\s*\w+\[\w+\]\.volume\s*;", collect) is not None
+      and len(re.findall(r"position_slot\([^;]*\.position_id\s*\)", collect)) == 2,
+      "each position's entry commission + fee and entry volume are gathered by position")
 
 
 def judged(text):
-    """The variable a dialect's `if(x > 0) won++` reads, and the counter it bumps."""
+    """The variable `if(x > 0) won++` reads, and the counter it bumps."""
     m = re.search(r"if\(\s*(\w+)\s*>\s*0(?:\.0)?\s*\)\s*(\w+)\+\+", text)
     return (m.group(1), m.group(2)) if m else ("\x00", "\x00")
 
 
 won_counter = (re.findall(r"set_winning_trades\(\s*(\w+)\s*\)", collect) or ["\x01"])[0]
 lost_counter = (re.findall(r"set_losing_trades\(\s*(\w+)\s*\)", collect) or ["\x01"])[0]
-result5, won5 = judged(mql5)
-check(won5 == won_counter and re.search(rf"\b{result5}\s*<\s*0(?:\.0)?\s*\)\s*{lost_counter}\+\+", mql5) is not None,
-      f"MQL5 counts won/lost into the values set_winning_trades()/set_losing_trades() send ({won5}, {lost_counter})")
-check(result5 != net5 and re.search(rf"\b{result5}\s*=\s*{net5}\s*;", mql5) is not None
-      and re.search(rf"\b{result5}\s*\+=", mql5) is not None,
-      f"MQL5 judges an exit on `{result5}`: its net (`{net5}`) plus the entry's share, not the raw net")
-order_net = re.search(r"double\s+(\w+)\s*=\s*OrderProfit\(\)\s*\+\s*OrderSwap\(\)\s*\+\s*OrderCommission\(\)", mql4)
-result4, won4 = judged(mql4)
-check(order_net is not None and result4 == order_net.group(1) and won4 == won_counter,
-      "MQL4 judges an order on profit + swap + commission (its commission covers both sides)")
+result, won = judged(collect)
+check(won == won_counter and re.search(rf"\b{result}\s*<\s*0(?:\.0)?\s*\)\s*{lost_counter}\+\+", collect) is not None,
+      f"won and lost are counted into the values set_winning_trades()/set_losing_trades() send ({won}, {lost_counter})")
+check(result != net_name and re.search(rf"\b{result}\s*=\s*{net_name}\s*;", collect) is not None
+      and re.search(rf"\b{result}\s*\+=", collect) is not None,
+      f"an exit is judged on `{result}`: its net (`{net_name}`) plus the entry's share, not the raw net")
 
 if failures:
     print(f"T-55b: FAIL — {len(failures)} check(s) failed")
