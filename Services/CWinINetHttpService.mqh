@@ -1,9 +1,9 @@
 //+------------------------------------------------------------------+
 //|                                          CWinINetHttpService.mqh |
-//|                        Copyright 2024, TMKR Global, LLC          |
+//|                        Copyright 2025, TMKR Global, LLC          |
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
-// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
 //  WinINet.dll-based HTTP service for use in Custom Indicators where
 //  the built-in WebRequest() is blocked (MQL5 error 4014).
 //

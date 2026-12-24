@@ -3,7 +3,7 @@
 **A Step-by-Step Guide for MQL4/MQL5 Programmers**
 
 > Version 1.0 · February 2026
-> Copyright 2024, TMKR Global, LLC
+> Copyright 2025, TMKR Global, LLC
 > https://themarketrobo.com
 
 ---
@@ -1967,4 +1967,4 @@ This is a **compile-time** preprocessor exclusion, not a runtime boolean:
 
 ---
 
-*Copyright 2024, TMKR Global, LLC. Licensed under Apache-2.0 WITH LLVM-exception; see the LICENSE file.*
+*Copyright 2025, TMKR Global, LLC. Licensed under Apache-2.0 WITH LLVM-exception; see the LICENSE file.*

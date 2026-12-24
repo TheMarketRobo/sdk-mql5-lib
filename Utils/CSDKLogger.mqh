@@ -1,10 +1,10 @@
 //+------------------------------------------------------------------+
 //|                                                   CSDKLogger.mqh |
-//|                        Copyright 2024, TMKR Global, LLC          |
+//|                        Copyright 2025, TMKR Global, LLC          |
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-#property copyright "Copyright 2024, TMKR Global, LLC"
+#property copyright "Copyright 2025, TMKR Global, LLC"
 #property link      "https://themarketrobo.com"
 #property version   "1.00"
 

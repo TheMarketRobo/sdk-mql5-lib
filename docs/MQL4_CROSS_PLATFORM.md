@@ -171,9 +171,9 @@ Buffer setup syntax differs between platforms. This affects sample code only, no
 
 **MQL5:**
 ```cpp
-SetIndexBuffer(0, ZigzagPeakBuffer, INDICATOR_DATA);
-SetIndexBuffer(1, ZigzagTroughBuffer, INDICATOR_DATA);
-SetIndexBuffer(2, ColorBuffer, INDICATOR_COLOR_INDEX);
+SetIndexBuffer(0, SwingHighBuffer, INDICATOR_DATA);
+SetIndexBuffer(1, SwingLowBuffer, INDICATOR_DATA);
+SetIndexBuffer(2, LegColorBuffer, INDICATOR_COLOR_INDEX);
 IndicatorSetInteger(INDICATOR_DIGITS, _Digits);
 IndicatorSetString(INDICATOR_SHORTNAME, short_name);
 PlotIndexSetDouble(0, PLOT_EMPTY_VALUE, 0.0);
@@ -181,11 +181,11 @@ PlotIndexSetDouble(0, PLOT_EMPTY_VALUE, 0.0);
 
 **MQL4:**
 ```cpp
-SetIndexBuffer(0, ZigzagPeakBuffer);
-SetIndexBuffer(1, ZigzagTroughBuffer);
-SetIndexBuffer(2, ColorBuffer);
-SetIndexStyle(0, DRAW_ZIGZAG, STYLE_SOLID, 1, clrDodgerBlue);
-SetIndexStyle(1, DRAW_ZIGZAG, STYLE_SOLID, 1, clrRed);
+SetIndexBuffer(0, SwingHighBuffer);
+SetIndexBuffer(1, SwingLowBuffer);
+SetIndexBuffer(2, LegColorBuffer);
+SetIndexStyle(0, DRAW_ZIGZAG, STYLE_SOLID, 1, clrMediumSeaGreen);
+SetIndexStyle(1, DRAW_ZIGZAG, STYLE_SOLID, 1, clrTomato);
 SetIndexEmptyValue(0, 0.0);
 IndicatorDigits(Digits);
 IndicatorShortName(short_name);

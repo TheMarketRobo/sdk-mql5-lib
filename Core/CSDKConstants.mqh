@@ -1,6 +1,6 @@
 //+------------------------------------------------------------------+
 //|                                               CSDKConstants.mqh |
-//|                        Copyright 2024, TMKR Global, LLC          |
+//|                        Copyright 2025, TMKR Global, LLC          |
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
@@ -37,6 +37,20 @@
 //+------------------------------------------------------------------+
 //| SDK Version                                                       |
 //+------------------------------------------------------------------+
+// v1.6.1 (2026-12-24) — the licence texts say what the counsel review of
+//   24 December asked for. Comments and documents only: no code line changed
+//   but this define.
+//   - Every copyright line reads "Copyright 2025, TMKR Global, LLC": 2025 is
+//     the year this code was first published.
+//   - Services/CWinINetHttpService.mqh adapts an MIT-licensed file, and its
+//     SPDX line now names both licences. Whoever passes on that file, or a
+//     compiled program that contains it, passes the upstream MIT notice on
+//     too: THIRD-PARTY-NOTICES.md has it. An Expert Advisor that defines
+//     TMKR_NO_WININET does not contain it (v1.4.1).
+//   - README.md says that the Programmer Obligations are a separate
+//     agreement with vendors, and what the licence does not let you do with
+//     the name and the logo.
+//   Additive: MIN_REQUIRED_SDK_VERSION unchanged.
 // v1.6.0 (2026-12-21) — a robot's trades, when the server asks for them.
 //   - An answer to /robot/start or to a heartbeat may carry
 //     "telemetry": { "deals": true }. While it does, a robot's heartbeat
@@ -291,7 +305,7 @@
 //   Required minimum version for products that must run in MT4/MT5
 //   Strategy Tester. Older SDKs don't have TMR_IsInTester() or the
 //   init_common tester gate.
-#define TMKR_SDK_VERSION "1.6.0"
+#define TMKR_SDK_VERSION "1.6.1"
 #define TMKR_UUID_LENGTH 36  // Standard UUID format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
 //+------------------------------------------------------------------+
