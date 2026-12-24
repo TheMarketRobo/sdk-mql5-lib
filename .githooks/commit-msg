@@ -11,12 +11,12 @@
 #
 # ── WHY ONLY commit-msg, AND NO pre-commit / pre-push ────────────────────────────────
 # The same stance as the wrapper repo, for the same reason plus one of its own. The
-# wrapper's tiers 1–2 were skipped because its stock MetaQuotes sources are UTF-16LE +
-# CRLF and the fleet's text hooks would rewrite and corrupt them. This repo's own 29
-# .mqh files are UTF-8, so that hazard is the wrapper's — but there is nothing here for
-# a pre-commit hook to DO: no linter, no formatter, no compiler (MetaEditor is the only
-# thing that builds .mqh, and it is not on any laptop's PATH). A hook that runs nothing
-# is a hook people learn to bypass.
+# wrapper's tiers 1–2 were skipped because the stock MetaQuotes sources it carried until
+# v1.5.2 were UTF-16LE + CRLF and the fleet's text hooks would rewrite and corrupt them.
+# This repo's own 29 .mqh files are UTF-8, so it never had that hazard, and there is
+# nothing here for a pre-commit hook to DO: no linter, no formatter, no compiler
+# (MetaEditor is the only thing that builds .mqh, and it is not on any laptop's PATH).
+# A hook that runs nothing is a hook people learn to bypass.
 #
 # commit-msg is different: it has real work, and it reads $1 (.git/COMMIT_EDITMSG,
 # always UTF-8, written by git) and writes nothing at all.

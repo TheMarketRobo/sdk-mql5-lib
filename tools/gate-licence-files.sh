@@ -23,14 +23,21 @@
 #      "Copyright (c) 2023-2024 Geraked" — the notice the MIT licence of the adapted
 #      `Services/CWinINetHttpService.mqh` asks to travel with it — or that file's own
 #      header lacks the same line.
-#   3. A tracked `.mqh` lacks, in its first 12 lines, the line
-#      "// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception", or the holder line
-#      that is the first line of `LICENSE` ("one holder across the files under one
+#   3. A tracked `.mqh` does not carry, in its first 12 lines, exactly one SPDX line,
+#      "// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception", or lacks the holder
+#      line that is the first line of `LICENSE` ("one holder across the files under one
 #      licence", decision record 0003).
 #   4. A tracked file says "All rights reserved" (any case).
 #   5. A tracked file names the retired staging host, `staging.themarketrobo.com`,
 #      outside `Core/CSDKConstants.mqh`, whose `TMKR_STAGING` constant stays (marked
 #      "not served" in its comment) so code that defines it still compiles.
+#
+# ── ONE FILE WITH A LINE OF ITS OWN ──────────────────────────────────────────────────
+# `Services/CWinINetHttpService.mqh` adapts an MIT-licensed file, so two licences apply to
+# it and its SPDX line says so: "MIT AND Apache-2.0 WITH LLVM-exception" (the counsel
+# review of 2026-12-24, answer L4). SPDX_OWN names that one file and the one line it must
+# carry: with our licence alone, or with no line, the gate is red, and no other header may
+# carry that line.
 #
 # ── ONE NAMED EXEMPTION, AND IT SHRINKS ──────────────────────────────────────────────
 # `Core/CSDKErrorCatalog.generated.mqh` is written by aws's
@@ -58,12 +65,17 @@ import sys
 
 os.chdir(sys.argv[1])
 
+SPDX_TAG = "SPDX-License-Identifier:"
 SPDX = "// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception"
 UPSTREAM = "Copyright (c) 2023-2024 Geraked"
 TRANSPORT = "Services/CWinINetHttpService.mqh"
 HEAD_LINES = 12            # an SPDX line sits directly under the header box
 TRANSPORT_HEAD_LINES = 25  # the upstream line is in the file's own header comment
 
+# rel path -> the one SPDX line that file must carry instead of SPDX.
+SPDX_OWN = {
+    TRANSPORT: "// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception",
+}
 # rel path -> why. DELETE a row when its file carries the SPDX line (the gate says so).
 SPDX_EXEMPT = {
     "Core/CSDKErrorCatalog.generated.mqh":
@@ -153,14 +165,19 @@ for rel in mqh:
     if raw is None:
         continue
     head = [l.strip() for l in decode(raw).splitlines()[:HEAD_LINES]]
-    has_spdx = SPDX in head
+    want = SPDX_OWN.get(rel, SPDX)
+    spdx = [l for l in head if SPDX_TAG in l]
     if rel in SPDX_EXEMPT:
-        if has_spdx:
+        if want in spdx:
             fail("%s now carries the SPDX line: delete its exemption row in "
                  "tools/gate-licence-files.sh (SPDX_EXEMPT) so the exemption shrinks" % rel)
         continue
-    if not has_spdx:
-        fail("%s: no line `%s` in its first %d lines" % (rel, SPDX, HEAD_LINES))
+    if want not in spdx:
+        fail("%s: no line `%s` in its first %d lines" % (rel, want, HEAD_LINES))
+    for other in spdx:
+        if other != want:
+            fail("%s: its header carries `%s`; the one SPDX line it may carry is `%s`"
+                 % (rel, other, want))
     if holder and not any(holder in l for l in head):
         fail("%s: its header does not carry the holder line from LICENSE (%s)" % (rel, holder))
 
@@ -185,6 +202,6 @@ if fails:
         print("  - " + f)
     sys.exit(1)
 print("gate-licence-files: PASS — LICENSE matches its pin, the notice names the upstream copyright, "
-      "%d .mqh files carry the SPDX line (%d exempt), no \"All rights reserved\", no staging host "
+      "%d .mqh files carry their SPDX line (%d exempt), no \"All rights reserved\", no staging host "
       "outside Core/CSDKConstants.mqh." % (len(mqh) - len(SPDX_EXEMPT), len(SPDX_EXEMPT)))
 PY

@@ -6,9 +6,9 @@
 # (delivery-overhaul P1, "gates that could not fail"). This copies the working
 # tree into a scratch git repo, breaks ONE thing per case, and demands that the
 # gate goes red, naming the thing. Every file the gate requires is removed once;
-# every rule it states is broken once; and the two exceptions it allows
-# (the staging constant's own file, the generated catalogue's named exemption)
-# are checked in BOTH directions.
+# every rule it states is broken once; and the exceptions it allows (the adapted
+# transport's own SPDX line, the staging constant's own file, the generated
+# catalogue's named exemption) are checked in BOTH directions.
 #
 # LOCAL-ONLY: it is not a ci.yml job. CI runs the gate itself; this script is the
 # proof that the gate can fail. If it is ever promoted to a job it joins
@@ -19,8 +19,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT" || exit 1
 
 GATE_REL="tools/gate-licence-files.sh"
-HOLDER="Copyright 2024, TMKR Global, LLC"
+HOLDER="Copyright 2025, TMKR Global, LLC"
 SPDX="// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception"
+SPDX_MIT="// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception"
+TRANSPORT="Services/CWinINetHttpService.mqh"
 UPSTREAM="Copyright (c) 2023-2024 Geraked"
 GEN="Core/CSDKErrorCatalog.generated.mqh"
 
@@ -89,13 +91,18 @@ run_case "LICENSE edited (sha256 differs from the pin)" red "sha256"            
 run_case "notice file lacks the upstream copyright line" red "$UPSTREAM"             "grep -vF '$UPSTREAM' THIRD-PARTY-NOTICES.md > n.tmp; mv n.tmp THIRD-PARTY-NOTICES.md"
 run_case "transport header lacks the upstream line"   red "Services/CWinINetHttpService.mqh" "grep -vF '$UPSTREAM' Services/CWinINetHttpService.mqh > t.tmp; mv t.tmp Services/CWinINetHttpService.mqh"
 run_case "a tracked .mqh lacks the SPDX line"         red "Utils/CSDKLogger.mqh"     "grep -vF '$SPDX' Utils/CSDKLogger.mqh > t.tmp; mv t.tmp Utils/CSDKLogger.mqh"
-run_case "a header still names another holder"        red "TMR_Platform.mqh"         "sed 's/$HOLDER/Copyright 2024, Somebody Else/' TMR_Platform.mqh > t.tmp; mv t.tmp TMR_Platform.mqh"
+run_case "a header still names another holder"        red "TMR_Platform.mqh"         "sed 's/$HOLDER/Copyright 2025, Somebody Else/' TMR_Platform.mqh > t.tmp; mv t.tmp TMR_Platform.mqh"
+run_case "a header still carries the old year"        red "Models/CFinalStats.mqh"   "sed 's/$HOLDER/Copyright 2024, TMKR Global, LLC/' Models/CFinalStats.mqh > t.tmp; mv t.tmp Models/CFinalStats.mqh"
+run_case "a header carries a second SPDX line"        red "Utils/CSDKLogger.mqh"     "awk -v s='$SPDX_MIT' 'NR==7{print s} {print}' Utils/CSDKLogger.mqh > t.tmp; mv t.tmp Utils/CSDKLogger.mqh"
 run_case "a tracked file says All rights reserved"    red "docs/QUICK_START.md"      'printf "\nAll rights reserved.\n" >> docs/QUICK_START.md'
 run_case "...in any case"                             red "docs/QUICK_START.md"      'printf "\nALL RIGHTS RESERVED.\n" >> docs/QUICK_START.md'
 run_case "a document names the staging host"          red "docs/QUICK_START.md"      'printf "\nhttps://api.staging.themarketrobo.com\n" >> docs/QUICK_START.md'
 run_case "a header names the staging host"            red "Core/CSDKContext.mqh"     'printf "// https://api.staging.themarketrobo.com\n" >> Core/CSDKContext.mqh'
 
-echo "--- the two allowed exceptions, in both directions"
+echo "--- the allowed exceptions, in both directions"
+run_case "the transport's SPDX line names only our licence" red "$SPDX_MIT"          "sed 's|^$SPDX_MIT\$|$SPDX|' $TRANSPORT > t.tmp; mv t.tmp $TRANSPORT"
+run_case "the transport carries no SPDX line"         red "$TRANSPORT"               "grep -vF '$SPDX_MIT' $TRANSPORT > t.tmp; mv t.tmp $TRANSPORT"
+run_case "...and no other header may carry that line" red "Services/Json.mqh"        "sed 's|^$SPDX\$|$SPDX_MIT|' Services/Json.mqh > t.tmp; mv t.tmp Services/Json.mqh"
 run_case "the staging constant's own file may name the host" green -                 'printf "// https://api.staging.themarketrobo.com\n" >> Core/CSDKConstants.mqh'
 run_case "the generated catalogue is exempt from the SPDX rule" green -               "grep -vF '$SPDX' $GEN > t.tmp; mv t.tmp $GEN"
 run_case "...and the exemption must go once it carries the line" red "$GEN"          "awk -v s='$SPDX' 'NR==8{print s} {print}' $GEN > t.tmp; mv t.tmp $GEN"

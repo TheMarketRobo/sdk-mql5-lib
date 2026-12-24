@@ -4,14 +4,18 @@ This directory contains `TheMarketRobo` MQL4/MQL5 Software Development Kit (SDK)
 
 ## Licence
 
-The code in this repository is licensed under Apache-2.0 WITH LLVM-exception: see [`LICENSE`](LICENSE). A product distributed through TheMarketRobo also follows the [Programmer Obligations](docs/PROGRAMMER_OBLIGATIONS.md), which the vendor accepted when joining. The TheMarketRobo name and logo are not licensed.
+The code in this repository is licensed under Apache-2.0 WITH LLVM-exception: see [`LICENSE`](LICENSE).
+
+The SDK's code is licensed to everyone under Apache-2.0 with the LLVM exception, which asks nothing more; the [Programmer Obligations](docs/PROGRAMMER_OBLIGATIONS.md) are a separate agreement that binds only a vendor who registers with The Market Robo or distributes a product through it, and the licence grants no right to use our platform or its services and does not limit those obligations.
+
+The Market Robo name and logo are trademarks of TMKR Global, LLC. The licence does not let you use them as the name of your fork or product, or in a way that suggests we made or endorse it. You may say truthfully that your work uses or is based on the SDK.
 
 The licence applies from the first release that carries the `LICENSE` file; earlier releases carry none. Which document governs what:
 
 | Document | What it governs | Whom it binds |
 |---|---|---|
 | [`LICENSE`](LICENSE) | What anyone may do with the code in this repository | Everyone |
-| [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) | The upstream MIT notice for `Services/CWinINetHttpService.mqh`, which adapts a third party's file; `LICENSE` covers our changes to it only | Anyone who redistributes that file |
+| [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) | The upstream MIT notice for `Services/CWinINetHttpService.mqh`, which adapts a third party's file; `LICENSE` covers our changes to it only | Anyone who redistributes that file, or a compiled program that contains it: every indicator that uses the SDK, and every Expert Advisor that does not define `TMKR_NO_WININET` |
 | [`docs/PROGRAMMER_OBLIGATIONS.md`](docs/PROGRAMMER_OBLIGATIONS.md) | What a product distributed through TheMarketRobo must do | Vendors, who accepted it when joining |
 | The guides under [`docs/`](docs/README.md) | How to use the SDK; they add no terms | — |
 

@@ -22,9 +22,9 @@
 #   | secret-defaults | TWO steps, as ci.yml runs them, each THE SAME SCRIPT:           |
 #   |                 | tools/gate-secret-defaults.sh, then tools/gate-licence-files.sh |
 #   |                 | (gap 17 B2: LICENSE matches tools/licence.sha256, the notice    |
-#   |                 | file names the upstream copyright, every header carries the     |
-#   |                 | SPDX line, no old rights-reserved line, no staging host outside |
-#   |                 | Core/CSDKConstants.mqh). A second STEP of an existing job, so   |
+#   |                 | file names the upstream copyright, every header carries         |
+#   |                 | its SPDX line, no old rights-reserved line, no staging host in  |
+#   |                 | any file but Core/CSDKConstants.mqh). A second STEP, not a job: |
 #   |                 | no new required context exists.                                 |
 #   | commitlint      | gate_commitlint() — the same packages ci.yml installs           |
 #   |                 | (@commitlint/cli@19 + @commitlint/config-conventional@19) in a  |
@@ -64,7 +64,7 @@
 #   |                 | TMKR_LOG_ERROR. Structural, local-only, like final-stats.       |
 #   | licence-redproof| tools/test-gate-licence-files.sh: breaks one thing at a time in |
 #   |                 | a scratch copy (each required file removed once, each rule      |
-#   |                 | broken once, the two allowed exceptions in both directions) and |
+#   |                 | broken once, the allowed exceptions in both directions) and     |
 #   |                 | demands the licence gate go red with the right message. Local-  |
 #   |                 | only: it is the gate's own test, not a CI job.                  |
 #
