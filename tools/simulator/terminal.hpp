@@ -1,8 +1,9 @@
 // A small MetaTrader terminal in C++, enough of one to run the SDK's headers.
 //
 // It stands in for the language (string, growing arrays, object lifetimes) and for the account, the
-// trade history, the clocks and WebRequest(), which a test sets through `terminal`. What stops a real
-// program ("array out of range", a freed pointer) stops the test here.
+// trade history, the clocks, the files and the network, which a test sets through `terminal`. What stops
+// a real program ("array out of range", a freed pointer) stops the test here. Time passes only when a
+// test calls terminal.pass(), and while the program sleeps or waits for an answer.
 //
 // A function the SDK starts to use and this file does not have is a C++ compile error that names it.
 // Add it here: what the MQL reference says it does, as simply as the test needs.
@@ -16,6 +17,7 @@
 #include <deque>
 #include <functional>
 #include <initializer_list>
+#include <map>
 #include <set>
 #include <string>
 #include <type_traits>
@@ -37,20 +39,49 @@ typedef int color;
 }
 
 //--- string -------------------------------------------------------------------------------------
-class string
+inline std::u16string utf16(const std::string &s)
+{
+    std::u16string u;
+    for(size_t i = 0; i < s.size();)
+    {
+        const uchar c = (uchar)s[i++];
+        const int more = c < 0xC0 ? 0 : c < 0xE0 ? 1 : c < 0xF0 ? 2 : 3;
+        uint code = more ? c & (0x3F >> more) : c;
+        for(int k = 0; k < more && i < s.size(); k++) code = code << 6 | ((uchar)s[i++] & 63);
+        if(code >= 0x10000) { u += (char16_t)(0xD7C0 + (code >> 10)); code = 0xDC00 | (code & 0x3FF); }
+        u += (char16_t)code;
+    }
+    return u;
+}
+inline std::string utf8(const std::u16string &u)
+{
+    std::string s;
+    for(size_t i = 0; i < u.size(); i++)
+    {
+        uint c = u[i];
+        if(c >> 10 == 0x36 && i + 1 < u.size() && u[i + 1] >> 10 == 0x37) c = 0x10000 + ((c & 0x3FF) << 10) + (u[++i] & 0x3FF);
+        if(c < 0x80) { s += (char)c; continue; }
+        const int more = c < 0x800 ? 1 : c < 0x10000 ? 2 : 3;
+        s += (char)((more == 1 ? 0xC0 : more == 2 ? 0xE0 : 0xF0) | c >> 6 * more);
+        for(int k = more; k-- > 0;) s += (char)(0x80 | ((c >> 6 * k) & 63));
+    }
+    return s;
+}
+class string   // its bytes are UTF-8; its length and its indexes count UTF-16 characters, as MetaTrader's do
 {
 public:
     std::string s;
+    bool ascii = true;   // one byte a character, so an index needs no conversion
     string() {}
-    string(const char *v) : s(v ? v : "") {}
-    string(const std::string &v) : s(v) {}
+    string(const char *v) : string(std::string(v ? v : "")) {}
+    string(const std::string &v) : s(v) { for(char c : v) ascii &= !(c & 0x80); }
     string(bool v) : s(v ? "true" : "false") {}
     string(int v) : s(std::to_string(v)) {}
     string(uint v) : s(std::to_string(v)) {}
     string(long v) : s(std::to_string(v)) {}
     string(ulong v) : s(std::to_string(v)) {}
     string(double v) { char b[64]; std::snprintf(b, sizeof b, "%.10g", v); s = b; }
-    string &operator+=(const string &o) { s += o.s; return *this; }
+    string &operator+=(const string &o) { s += o.s; ascii &= o.ascii; return *this; }
 };
 inline string operator""_s(const char *v, size_t n) { return string(std::string(v, n)); }
 inline string operator+(const string &a, const string &b) { return string(a.s + b.s); }
@@ -63,9 +94,10 @@ template <class T> class MqlArray
 {
 public:
     std::vector<T> v;
+    bool sized = false;   // declared with a size, or with its values: it never grows
     MqlArray() {}
-    explicit MqlArray(MqlSize n) : v((size_t)n.n) {}
-    MqlArray(std::initializer_list<T> i) : v(i) {}
+    explicit MqlArray(MqlSize n) : v((size_t)n.n), sized(true) {}
+    MqlArray(std::initializer_list<T> i) : v(i), sized(true) {}
     void check(long i) const
     {
         if(i < 0 || i >= (long)v.size())
@@ -78,6 +110,16 @@ template <> class MqlArray<bool>;   // std::vector<bool> has no references; the 
 template <class T> int ArraySize(const MqlArray<T> &a) { return (int)a.v.size(); }
 template <class T> int ArrayResize(MqlArray<T> &a, long n, long = 0) { a.v.resize((size_t)n); return (int)n; }
 template <class T> bool ArraySort(MqlArray<T> &a) { std::sort(a.v.begin(), a.v.end()); return true; }
+enum { WHOLE_ARRAY = -1 };
+template <class A, class B> int ArrayCopy(MqlArray<A> &to, const MqlArray<B> &from, int start = 0, int at = 0, int n = WHOLE_ARRAY)
+{
+    long count = std::max(0L, (long)from.v.size() - at);
+    if(n >= 0) count = std::min(count, (long)n);
+    if(to.sized) count = std::max(0L, std::min(count, (long)to.v.size() - start));   // what does not fit is left out
+    else if((long)to.v.size() < start + count) to.v.resize((size_t)(start + count));
+    std::copy_n(from.v.begin() + at, count, to.v.begin() + start);
+    return (int)count;
+}
 
 //--- objects ------------------------------------------------------------------------------------
 enum { POINTER_INVALID, POINTER_DYNAMIC, POINTER_AUTOMATIC };
@@ -183,7 +225,7 @@ enum {
     MQL_PROGRAM_NAME = 300, MQL_PROGRAM_TYPE, MQL_PROGRAM_PATH, MQL_TRADE_ALLOWED, MQL_OPTIMIZATION, MQL_TESTER,
     MQL_VISUAL_MODE, MQL_FRAME_MODE, MQL_FORWARD,
 };
-enum { PROGRAM_EXPERT = 2 };
+enum { PROGRAM_EXPERT = 2, PROGRAM_INDICATOR = 4 };
 enum {
     SYMBOL_SPREAD = 500, SYMBOL_VISIBLE, SYMBOL_TRADE_TICK_VALUE, SYMBOL_TRADE_TICK_SIZE, SYMBOL_VOLUME_MIN,
     SYMBOL_CURRENCY_PROFIT, SYMBOL_CURRENCY_MARGIN, SYMBOL_DESCRIPTION, SYMBOL_PATH,
@@ -216,12 +258,56 @@ struct Position
     double volume = 0, open_price = 0, profit = 0, swap = 0;
     std::string symbol = "EURUSD", comment = "never send this";
 };
-struct Reply { int code = 200; std::string body = "{}"; };
-struct Request { std::string path, body; };
+enum Fault
+{
+    ANSWERED,
+    NO_CONNECTION,   // the call fails at once and never reaches the server
+    TIMED_OUT,       // it does not reach the server either, but the program waits as long as it said it would
+    REPLY_LOST,      // the server did what was asked; the program waits for an answer that never comes
+};
+struct Reply { int code = 200; std::string body = "{}"; Fault fault = ANSWERED; };
+struct Request
+{
+    std::string path, body, headers;
+    bool secure = false;   // over TLS, with the server's certificate checked
+    long at = 0;           // when it was sent, by the right time
+    int code = 0;          // the answer's code; 0: the program got none
+};
+struct NetHandle { Request request; Reply reply; long timeout = 30000; size_t read = 0; };   // one of wininet.dll's
+struct OpenFile { std::string name; size_t at; };
 struct ChartEvent { int id; long number; double real; string text; };
 struct Terminal
 {
-    long server_time = 1766311200, local_time = 1766311200;   // 2025-12-21 10:00:00
+    //--- The clocks. A test sets any of them by hand; pass() moves them all together.
+    long server_time = 1766311200;      // TimeCurrent(): 2025-12-21 10:00:00
+    long local_time = 1766311200;       // TimeLocal(): what the computer's clock shows, right or wrong
+    long zone = 0;                      // seconds its time zone is ahead of GMT: TimeGMT() is local_time - zone
+    ulong ticks = 86400000;             // GetTickCount64(): milliseconds since the computer started; never set back
+    long utc = 1766311200;              // the right time, which the server keeps. No function gives it to a program.
+    long part = 0;                      // of a second, in milliseconds
+    void pass(long ms)
+    {
+        const long seconds = (part + ms) / 1000;
+        part = (part + ms) % 1000;
+        ticks += (ulong)ms;
+        server_time += seconds; local_time += seconds; utc += seconds;
+    }
+
+    //--- The program, and what it does
+    bool indicator = false;             // else a robot
+    int timer = 0;                      // seconds between two calls of OnTimer(); 0: no timer
+    ulong timer_at = 0;                 // when the next one is due, in `ticks`
+    std::vector<std::string> alerts, journal;            // what Alert() showed and Print() wrote
+    int last_error = 0;                 // GetLastError()
+    std::map<std::string, std::string> files;            // by name; they outlive the program that wrote them
+    std::map<int, OpenFile> open_files;
+    std::map<long, NetHandle> net;      // wininet.dll's open handles
+    uint system_error = 0;              // and kernel32::GetLastError()
+    int last_handle = 0;
+
+    //--- The account
+    long login = 5551234;
+    std::map<int, std::string> texts;   // AccountInfoString() and TerminalInfoString(), where a test wants its own
     double balance = 10000, equity = 10000;
     std::vector<Deal> deals;            // MQL5's history
     std::vector<Position> positions;    // MQL5's open positions
@@ -232,28 +318,33 @@ struct Terminal
     bool netting = false;               // MQL5: one position per symbol, whoever trades it
     bool comment_read = false;          // set once a comment property is read
     int history_reads = 0, position_reads = 0, removed = 0;
-    std::vector<Request> requests;      // what WebRequest() sent
+    std::vector<Request> requests;      // what the program sent, or tried to
     std::deque<ChartEvent> events;      // what EventChartCustom() sent and the chart has not delivered yet
     std::function<Reply(const std::string &, const std::string &)> server;   // (path, body) -> the answer
 };
 inline Terminal terminal;
 
 //--- strings and numbers ------------------------------------------------------------------------
-inline int StringLen(const string &s) { return (int)s.s.size(); }
+inline int StringLen(const string &s) { return (int)(s.ascii ? s.s.size() : utf16(s.s).size()); }
 inline ushort StringGetCharacter(const string &s, int i)
-{ return i < 0 || i >= (int)s.s.size() ? (ushort)0 : (ushort)(uchar)s.s[(size_t)i]; }
+{ return i < 0 || i >= StringLen(s) ? (ushort)0 : s.ascii ? (ushort)(uchar)s.s[(size_t)i] : (ushort)utf16(s.s)[(size_t)i]; }
 inline string StringSubstr(const string &s, int from, int n = -1)
 {
-    if(from < 0 || from >= (int)s.s.size() || n == 0) return string();
-    return string(s.s.substr((size_t)from, n < 0 ? std::string::npos : (size_t)n));
+    if(from < 0 || from >= StringLen(s) || n == 0) return string();
+    const size_t count = n < 0 ? std::string::npos : (size_t)n;
+    return s.ascii ? string(s.s.substr((size_t)from, count)) : string(utf8(utf16(s.s).substr((size_t)from, count)));
 }
 inline int StringFind(const string &s, const string &what, int from = 0)
-{ size_t at = s.s.find(what.s, (size_t)from); return at == std::string::npos ? -1 : (int)at; }
+{
+    const size_t at = s.ascii ? s.s.find(what.s, (size_t)from) : utf16(s.s).find(utf16(what.s), (size_t)from);
+    return at == std::string::npos ? -1 : (int)at;
+}
 inline int StringReplace(string &s, const string &a, const string &b)
 {
     int n = 0;
     for(size_t at = 0; !a.s.empty() && (at = s.s.find(a.s, at)) != std::string::npos; at += b.s.size(), n++)
         s.s.replace(at, a.s.size(), b.s);
+    s = string(std::string(s.s));
     return n;
 }
 inline int StringSplit(const string &s, ushort sep, MqlArray<string> &out)
@@ -264,27 +355,34 @@ inline int StringSplit(const string &s, ushort sep, MqlArray<string> &out)
     out.v.push_back(string(part));
     return (int)out.v.size();
 }
-inline string ShortToString(ushort c)
+inline string ShortToString(ushort c) { return string(utf8(std::u16string(1, (char16_t)c))); }
+// `n` counts the elements of the array: bytes, or UTF-16 characters. The text's closing 0 is one of them.
+template <class C> int StringToCharArray(const string &s, MqlArray<C> &a, int start = 0, int n = WHOLE_ARRAY, uint = 0)
 {
-    std::string r;
-    if(c < 0x80) r += (char)c;
-    else if(c < 0x800) { r += (char)(0xC0 | c >> 6); r += (char)(0x80 | (c & 63)); }
-    else { r += (char)(0xE0 | c >> 12); r += (char)(0x80 | ((c >> 6) & 63)); r += (char)(0x80 | (c & 63)); }
-    return string(r);
+    const std::string bytes = s.ascii ? s.s : utf8(utf16(s.s));
+    MqlArray<C> all;
+    all.v.assign(bytes.begin(), bytes.end());
+    all.v.push_back(0);
+    return ArrayCopy(a, all, start, 0, n);
 }
-template <class C> int StringToCharArray(const string &s, MqlArray<C> &a, int = 0, int n = -1, uint = 0)
+inline int StringToShortArray(const string &s, MqlArray<ushort> &a, int start = 0, int n = WHOLE_ARRAY)
 {
-    size_t len = n < 0 ? s.s.size() + 1 : std::min((size_t)n, s.s.size() + 1);
-    a.v.assign(len, 0);
-    for(size_t i = 0; i < len && i < s.s.size(); i++) a.v[i] = (C)s.s[i];
-    return (int)len;
+    const std::u16string units = utf16(s.s);
+    MqlArray<ushort> all;
+    all.v.assign(units.begin(), units.end());
+    all.v.push_back(0);
+    return ArrayCopy(a, all, start, 0, n);
+}
+template <class C> size_t text_end(const MqlArray<C> &a, int from, int n)   // a text ends at its 0
+{
+    size_t end = (size_t)from;
+    while(end < a.v.size() && (n < 0 || end < (size_t)(from + n)) && a.v[end]) end++;
+    return end;
 }
 template <class C> string CharArrayToString(const MqlArray<C> &a, int from = 0, int n = -1, uint = 0)
-{
-    std::string r;
-    for(size_t i = (size_t)from; i < a.v.size() && (n < 0 || i < (size_t)(from + n)) && a.v[i]; i++) r += (char)a.v[i];
-    return string(r);
-}
+{ return string(std::string(a.v.begin() + from, a.v.begin() + (long)text_end(a, from, n))); }
+inline string ShortArrayToString(const MqlArray<ushort> &a, int from = 0, int n = -1)
+{ return string(utf8(std::u16string(a.v.begin() + from, a.v.begin() + (long)text_end(a, from, n)))); }
 inline long StringToInteger(const string &s) { return std::strtol(s.s.c_str(), nullptr, 10); }
 inline double StringToDouble(const string &s) { return std::strtod(s.s.c_str(), nullptr); }
 inline string IntegerToString(long v, int = 0, ushort = ' ') { return string(v); }
@@ -314,13 +412,20 @@ inline string TimeToString(datetime t, int flags = TIME_DATE | TIME_MINUTES)
 }
 
 //--- clocks, account, program, chart ------------------------------------------------------------
-template <class... A> void Print(const A &...) {}
-template <class... A> void Alert(const A &...) {}
+template <class... A> std::string joined(const A &...a) { std::string all; ((all += string(a).s), ...); return all; }
+template <class... A> void Print(const A &...a) { terminal.journal.push_back(joined(a...)); }
+template <class... A> void PrintFormat(const A &...a) { Print(StringFormat(a...)); }
+template <class... A> void Alert(const A &...a) { terminal.alerts.push_back(joined(a...)); }
 inline datetime TimeCurrent() { return terminal.server_time; }
 inline datetime TimeLocal() { return terminal.local_time; }
-inline datetime TimeGMT() { return terminal.local_time; }
-inline void Sleep(int) {}
-inline int GetLastError() { return 0; }
+inline datetime TimeGMT() { return terminal.local_time - terminal.zone; }
+inline int TimeGMTOffset() { return (int)-terminal.zone; }
+inline uint GetTickCount() { return (uint)terminal.ticks; }   // starts again at 0 after 49.7 days
+#ifdef __MQL5__
+inline ulong GetTickCount64() { return terminal.ticks; }
+#endif
+inline void Sleep(int ms) { terminal.pass(terminal.indicator ? 1 : ms); }   // an indicator may not sleep, but its loop takes time
+inline int GetLastError() { return terminal.last_error; }
 #ifdef __MQL5__
 enum { ACCOUNT_MARGIN_MODE = 150, ACCOUNT_CURRENCY_DIGITS, ACCOUNT_FIFO_CLOSE, ACCOUNT_HEDGE_ALLOWED };
 enum { ACCOUNT_MARGIN_MODE_RETAIL_NETTING, ACCOUNT_MARGIN_MODE_EXCHANGE, ACCOUNT_MARGIN_MODE_RETAIL_HEDGING };
@@ -330,14 +435,20 @@ inline long AccountInfoInteger(int p)
 #ifdef __MQL5__
     if(p == ACCOUNT_MARGIN_MODE) return terminal.netting ? ACCOUNT_MARGIN_MODE_RETAIL_NETTING : ACCOUNT_MARGIN_MODE_RETAIL_HEDGING;
 #endif
-    return p == ACCOUNT_LOGIN ? 5551234 : p == ACCOUNT_LEVERAGE ? 100 : p == ACCOUNT_TRADE_MODE ? ACCOUNT_TRADE_MODE_DEMO : 0;
+    return p == ACCOUNT_LOGIN ? terminal.login : p == ACCOUNT_LEVERAGE ? 100 :
+           p == ACCOUNT_TRADE_MODE ? ACCOUNT_TRADE_MODE_DEMO : 0;
 }
 inline double AccountInfoDouble(int p)
 { return p == ACCOUNT_BALANCE ? terminal.balance : p == ACCOUNT_EQUITY || p == ACCOUNT_MARGIN_FREE ? terminal.equity : 0.0; }
-inline string AccountInfoString(int p) { return p == ACCOUNT_CURRENCY ? "USD" : "account"; }
+inline string text_of(int p, const char *usual) { return terminal.texts.count(p) ? string(terminal.texts[p]) : string(usual); }
+inline string AccountInfoString(int p) { return text_of(p, p == ACCOUNT_CURRENCY ? "USD" : "account"); }
 inline long TerminalInfoInteger(int p) { return p == TERMINAL_CONNECTED ? 1 : 7; }
-inline string TerminalInfoString(int) { return "terminal"; }
-inline int MQLInfoInteger(int p) { return p == MQL_PROGRAM_TYPE ? PROGRAM_EXPERT : p == MQL_TESTER ? terminal.in_tester : 0; }
+inline string TerminalInfoString(int p) { return text_of(p, "terminal"); }
+inline int MQLInfoInteger(int p)
+{
+    return p == MQL_PROGRAM_TYPE ? (terminal.indicator ? PROGRAM_INDICATOR : PROGRAM_EXPERT) :
+           p == MQL_TESTER ? terminal.in_tester : 0;
+}
 inline string MQLInfoString(int) { return "robot"; }
 inline int SymbolsTotal(bool) { return 1; }
 inline string SymbolName(int, bool) { return "EURUSD"; }
@@ -346,8 +457,9 @@ inline long SymbolInfoInteger(const string &, int) { return 5; }
 inline double SymbolInfoDouble(const string &, int) { return 0.5; }
 inline string SymbolInfoString(const string &, int) { return "text"; }
 inline bool SymbolInfoTick(const string &, MqlTick &t) { t = MqlTick{terminal.server_time, 1.1, 1.2, 1.1, 1}; return true; }
-inline bool EventSetTimer(int) { return true; }
-inline void EventKillTimer() {}
+inline bool EventSetTimer(int seconds)
+{ terminal.timer = seconds; terminal.timer_at = terminal.ticks + (ulong)seconds * 1000; return true; }
+inline void EventKillTimer() { terminal.timer = 0; }
 inline bool EventChartCustom(long, int id, long number, double real, const string &text)
 { terminal.events.push_back({CHARTEVENT_CUSTOM + id, number, real, text}); return true; }
 inline void ExpertRemove() { terminal.removed++; }
@@ -355,31 +467,122 @@ inline long ChartID() { return 77; }
 inline void ChartRedraw(long = 0) {}
 inline int ChartIndicatorsTotal(long, int) { return 0; }
 inline string ChartIndicatorName(long, int, int) { return ""; }
-inline bool ChartIndicatorDelete(long, int, const string &) { return true; }
+inline bool ChartIndicatorDelete(long, int, const string &) { terminal.removed++; return true; }
 inline int ChartWindowFind() { return 0; }
 inline int ChartWindowFind(long, const string &) { return 0; }
 inline long ChartGetInteger(long, int, int = 0) { return 0; }
 
-//--- files (an indicator's saved session; a robot keeps none) -----------------------------------
-inline bool FileIsExist(const string &, int = 0) { return false; }
-inline int FileOpen(const string &, int, short = 0, uint = 0) { return INVALID_HANDLE; }
-inline void FileClose(int) {}
-inline bool FileDelete(const string &, int = 0) { return true; }
-inline uint FileWriteString(int, const string &, int = -1) { return 0; }
-inline string FileReadString(int, int = -1) { return ""; }
+//--- files: a text is written from its start or read line by line ---------------------------------
+inline bool FileIsExist(const string &name, int = 0) { return terminal.files.count(name.s) > 0; }
+inline int FileOpen(const string &name, int flags, short = 0, uint = 0)
+{
+    if(!(flags & FILE_TXT) || !(flags & FILE_READ) == !(flags & FILE_WRITE)) mql_stop("this way to open a file is not simulated");
+    if(flags & FILE_WRITE) terminal.files[name.s].clear();
+    else if(!FileIsExist(name)) { terminal.last_error = 5004; return INVALID_HANDLE; }
+    terminal.open_files[++terminal.last_handle] = OpenFile{name.s, 0};
+    return terminal.last_handle;
+}
+inline OpenFile &open_file(int handle)
+{
+    if(!terminal.open_files.count(handle)) mql_stop("a file handle that is not open");
+    return terminal.open_files[handle];
+}
+inline void FileClose(int handle) { open_file(handle); terminal.open_files.erase(handle); }
+inline bool FileDelete(const string &name, int = 0) { return terminal.files.erase(name.s) > 0; }
+inline uint FileWriteString(int handle, const string &text, int = -1)
+{ terminal.files[open_file(handle).name] += text.s; return (uint)text.s.size(); }
+inline string FileReadString(int handle, int = -1)
+{
+    OpenFile &file = open_file(handle);
+    const std::string &all = terminal.files[file.name];
+    const size_t end = std::min(all.find("\r\n", file.at), all.size());
+    const std::string line = all.substr(file.at, end - file.at);
+    file.at = std::min(end + 2, all.size());
+    return line;
+}
 
 //--- the network --------------------------------------------------------------------------------
-template <class C> int WebRequest(const string &, const string &url, const string &, int, const MqlArray<C> &data,
-                                  MqlArray<C> &result, string &headers)
+// One call of the server, over either transport. False: the program gets no answer.
+inline bool call_server(const Request &request, long timeout, Reply &reply)
 {
-    std::string body;
-    for(C c : data.v) if(c) body += (char)c;
-    std::string path = url.s.substr(url.s.find("/robot/"));
-    terminal.requests.push_back(Request{path, body});
-    Reply reply = terminal.server(path, body);
+    const size_t nth = terminal.requests.size();
+    terminal.requests.push_back(request);
+    terminal.requests[nth].at = terminal.utc;
+    reply = terminal.server(request.path, request.body);   // it finds the rest in terminal.requests.back()
+    if(reply.fault == ANSWERED) { terminal.requests[nth].code = reply.code; return true; }
+    if(reply.fault != NO_CONNECTION) terminal.pass(timeout);
+    return false;
+}
+inline std::string endpoint(const string &url) { return url.s.substr(url.s.find("/robot/")); }
+template <class C> int WebRequest(const string &, const string &url, const string &headers, int timeout, const MqlArray<C> &data,
+                                  MqlArray<C> &result, string &result_headers)
+{
+    if(terminal.indicator) { terminal.last_error = 4014; return -1; }   // an indicator may not call it
+    Reply reply;
+    const std::string body(data.v.begin(), data.v.end());
+    const bool answered = call_server(Request{endpoint(url), body, headers.s, url.s.rfind("https://", 0) == 0}, timeout, reply);
+    result_headers = "";
+    if(!answered) { terminal.last_error = reply.fault == NO_CONNECTION ? 5201 : 5202; return -1; }
     result.v.assign(reply.body.begin(), reply.body.end());
-    headers = "";
     return reply.code;
+}
+
+// wininet.dll, as far as the SDK uses it: a session, a connection and a request, each opened from the one before.
+namespace kernel32 { inline uint GetLastError() { return terminal.system_error; } }
+inline NetHandle &net_handle(long handle)
+{
+    if(!terminal.net.count(handle)) mql_stop("a network handle that is not open");
+    return terminal.net[handle];
+}
+inline long open_handle(const NetHandle &from) { terminal.net[++terminal.last_handle] = from; return terminal.last_handle; }
+inline int InternetCloseHandle(long handle) { net_handle(handle); terminal.net.erase(handle); return 1; }
+typedef MqlArray<ushort> Text;
+inline long InternetOpenW(const Text &agent, int, const Text &, const Text &, uint)
+{
+    NetHandle session;
+    session.request.headers = "User-Agent: " + ShortArrayToString(agent).s + "\r\n";
+    return open_handle(session);
+}
+inline int InternetSetOptionW(long handle, int option, long &value, int)
+{ if(option == 6) net_handle(handle).timeout = value; return 1; }   // the time to wait for an answer
+inline long InternetConnectW(long session, const Text &, int, const Text &, const Text &, int, uint, int)
+{ return open_handle(NetHandle(net_handle(session))); }
+inline long HttpOpenRequestW(long connection, const Text &, const Text &path, const Text &, const Text &, const MqlArray<Text> &,
+                             uint flags, int)
+{
+    NetHandle request = net_handle(connection);
+    request.request.path = endpoint(ShortArrayToString(path));
+    request.request.secure = (flags & 0x00800000) && !(flags & 0x00003000);   // TLS, and no fault of a certificate is ignored
+    return open_handle(request);
+}
+inline int HttpAddRequestHeadersW(long handle, const Text &headers, int n, uint)
+{ net_handle(handle).request.headers += ShortArrayToString(headers, 0, n).s; return 1; }
+inline int HttpSendRequestExW(long handle, long, long, uint, int) { net_handle(handle); return 1; }
+inline int InternetWriteFile(long handle, const MqlArray<uchar> &bytes, int n, int &written)
+{
+    for(written = 0; written < n; written++) net_handle(handle).request.body += (char)bytes[written];
+    return 1;
+}
+inline int HttpEndRequestW(long handle, long, uint, int)   // the request is whole: the server gets it
+{
+    NetHandle &h = net_handle(handle);
+    if(call_server(h.request, h.timeout, h.reply)) return 1;
+    terminal.system_error = h.reply.fault == NO_CONNECTION ? 12029 : 12002;
+    return 0;
+}
+inline int HttpQueryInfoW(long handle, int what, MqlArray<uchar> &out, int &bytes, int &)
+{
+    if(what != 19) mql_stop("only the status code of an answer is simulated");
+    const std::string code = std::to_string(net_handle(handle).reply.code);
+    for(size_t i = 0; i < code.size(); i++) { out[(long)i * 2] = (uchar)code[i]; out[(long)i * 2 + 1] = 0; }
+    bytes = (int)code.size() * 2;
+    return 1;
+}
+inline int InternetReadFile(long handle, MqlArray<uchar> &out, int n, int &read)
+{
+    NetHandle &h = net_handle(handle);
+    for(read = 0; read < n && h.read < h.reply.body.size(); read++) out[read] = (uchar)h.reply.body[h.read++];
+    return 1;
 }
 
 //--- MQL5: the trade history, positions, and what MQL4 does not have ----------------------------
