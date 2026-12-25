@@ -143,10 +143,15 @@ static std::string said(const Request &r, const std::string &place) { return at(
 static std::string said(const std::string &path, const std::string &place)   // by every call of an endpoint
 { return each(path, [&](const Request &r) { return said(r, place); }); }
 
+static std::string without_tokens(std::string text)   // the server's look real to a secret scan
+{
+    for(size_t at; (at = text.find("eyJ")) != std::string::npos;) text.replace(at, text.find('"', at) - at, "<token>");
+    return text;
+}
 static void tell_all()   // what happened, for the reader of a failed case
 {
     for(const Request &r : terminal.requests)
-        std::printf("      %+5ld s  %-16s %3d  %.300s\n", r.at - START, r.path.c_str(), r.code, r.body.c_str());
+        std::printf("      %+5ld s  %-16s %3d  %.300s\n", r.at - START, r.path.c_str(), r.code, without_tokens(r.body).c_str());
     for(const std::string &alert : terminal.alerts) std::printf("      alert    %s\n", alert.c_str());
     for(const std::string &line : terminal.journal) std::printf("      journal  %s\n", line.c_str());
 }

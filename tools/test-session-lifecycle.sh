@@ -37,11 +37,12 @@ done
 tmp="$(mktemp -d)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
+# A variable that was never set holds the same unlikely value in every run (-ftrivial-auto-var-init).
 run_dialect() { # <4|5> [case ...]
   local dialect="$1"
   shift
   python3 "$SDK/tools/simulator/mql2cpp.py" "$SDK" "$dialect" --dll > "$tmp/sdk$dialect.cpp" &&
-  clang++ -std=c++17 -O0 -w -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+  clang++ -std=c++17 -O0 -w -fsanitize=address,undefined -fno-sanitize-recover=undefined -ftrivial-auto-var-init=pattern \
     "-D__MQL${dialect}__" "-DSDK_FILE=\"$tmp/sdk$dialect.cpp\"" -include "$SDK/tools/simulator/terminal.hpp" \
     "$SDK/tools/simulator/session-lifecycle.cpp" -o "$tmp/test$dialect" &&
   ASAN_OPTIONS=detect_leaks=0:symbolize=0 "$tmp/test$dialect" "$@"   # the test itself counts what is left
