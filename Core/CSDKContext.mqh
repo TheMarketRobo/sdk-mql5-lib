@@ -417,9 +417,6 @@ void CTMKR_Context::on_timer()
         return;
     }
 
-    // It is still active when its end did not reach the server: that is sent again in on_deinit().
-    if(m_ending) return;
-
     // A session started before the terminal's first quote gets its server start time at that quote.
     session_manager.settle_start_time();
 

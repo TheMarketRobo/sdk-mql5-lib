@@ -662,11 +662,8 @@ void CTMKR_SessionManager::refresh_failed(int http_status, string tmkr_message)
     if(m_failed_refreshes == 0)
     {
         m_refresh_failing_since = GetTickCount();
-        // The time comes from this computer's clock, which can be wrong: never less than nothing, nor
-        // more than the time before its end at which a token is refreshed.
+        // By this computer's clock. When that is ahead, a token that has just come looks long expired.
         int tmkr_left = m_context.token_manager.get_seconds_until_expiration();
-        int tmkr_most = m_context.token_manager.get_effective_refresh_threshold_seconds();
-        if(tmkr_left > tmkr_most) tmkr_left = tmkr_most;
         if(tmkr_left < 0) tmkr_left = 0;
         m_refresh_seconds_allowed = tmkr_left + TMKR_TOKEN_REFRESH_GRACE_SECONDS;
     }

@@ -345,6 +345,22 @@ CASE(a_computer_that_slept_has_its_tries_left)
     expect(program != nullptr && server.active, "the robot is still on the chart, in its session");
     expect(terminal.alerts.empty(), "the customer sees no alert");
 }
+CASE(a_connection_that_comes_and_goes_keeps_the_robot)
+{
+    attach_robot();
+    for(int token = 0; token < 10; token++)   // for as long as ten tokens last
+    {
+        run(token ? 170 : 200);
+        server.next("/robot/refresh", Reply{503, ""});
+        server.next("/robot/heartbeat", NO_CONNECTION, 2);
+        run(100);
+    }
+    expect_eq(codes("/robot/refresh"), "503,200,503,200,503,200,503,200,503,200,503,200,503,200,503,200,503,200,503,200",
+              "the first refresh of every token fails, and the second one brings the next token");
+    expect(program != nullptr && server.active, "each success starts the count again: the robot is still on the chart, in its session");
+    expect_eq(times("/robot/start"), "0", "the one it started");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
+}
 CASE(a_heartbeat_refused_for_its_number_keeps_the_pace)
 {
     attach_robot();
@@ -420,6 +436,35 @@ CASE(a_robot_whose_session_ended_leaves_the_chart_without_an_event_too)
     expect_eq(std::to_string(told_to_stop), "1", "it was told once that the server asked for it");
     expect(terminal.alerts.size() == 1, "the customer is told once");
 }
+class StaysOnTheChart : public Robot   // its own handler replaces the SDK's
+{
+public:
+    void on_termination_requested(string) override { told_to_stop++; }
+};
+CASE(a_robot_whose_own_handler_stays_leaves_the_chart_too)
+{
+    attach<StaysOnTheChart>();
+    run(30);
+    server.termination = "The licence has ended.";
+    run(60);
+    expect(!program && !server.active, "the robot is off the chart, and its session is closed");
+    expect_eq(std::to_string(told_to_stop), "1", "it was told once that the server asked for it");
+    expect(terminal.alerts.size() == 1 && terminal.alerts.front().find("The licence has ended.") != std::string::npos,
+           "the customer is told why, once");
+}
+CASE(an_end_that_did_not_arrive_is_sent_again_with_its_reason)
+{
+    attach_robot();
+    run(30);
+    server.next("/robot/heartbeat", Reply{503, ""}, 1000);
+    server.next("/robot/end", NO_CONNECTION);
+    run(3600);
+    const std::string why = "\"Connection lost: no heartbeat has succeeded in 180 seconds (4 tries). The last answer was HTTP 503.\"";
+    expect_eq(codes("/robot/end"), "0,200", "the end is sent again when the robot is taken off the chart");
+    expect_eq(said("/robot/end", "reason"), "\"error_shutdown\",\"error_shutdown\"", "with the reason it had");
+    expect_eq(said("/robot/end", "final_stats.shutdown_reason"), why + "," + why, "in the same words");
+    expect(!server.active, "and the session is closed");
+}
 CASE(lost_connection_is_not_reported_as_server_termination)
 {
     attach<ClosesItsTrades>();
@@ -443,6 +488,20 @@ CASE(transient_refresh_failure_keeps_the_robot) { one_refresh_fails(Reply{503, "
 CASE(transient_refresh_failure_keeps_the_robot_json) { one_refresh_fails(Reply{503, "{\"message\":\"Service Unavailable\"}"}); }
 CASE(transient_refresh_failure_keeps_the_robot_offline) { one_refresh_fails(Reply{0, "", NO_CONNECTION}); }
 CASE(a_refresh_whose_answer_is_lost_keeps_the_robot) { one_refresh_fails(Reply{0, "", REPLY_LOST}); }
+CASE(a_refresh_is_tried_again_after_every_fault_that_passes)
+{
+    attach_robot();
+    run(200);
+    server.next("/robot/refresh", Reply{429, R"({"title":"Too Many Requests","status":429,"code":"TMKR-3050"})"});
+    server.next("/robot/refresh", Reply{408, ""});
+    server.next("/robot/refresh", Reply{502, "<html>Bad Gateway</html>"});
+    server.next("/robot/refresh", Reply{200, "{}"});
+    run(300);
+    expect_eq(codes("/robot/refresh"), "429,408,502,200,200", "too many requests, a request that took too long, no server, half an answer");
+    expect_eq(times("/robot/refresh"), "240,270,300,330,360", "a try every 30 seconds, until one brings a new token");
+    expect(program != nullptr && server.active, "the robot is still on the chart, in its session");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
+}
 CASE(a_token_that_cannot_be_renewed_ends_the_robot)
 {
     server.interval = 300;   // the last heartbeat before the end is at 301
@@ -457,6 +516,30 @@ CASE(a_token_that_cannot_be_renewed_ends_the_robot)
            "the customer is told why, once");
     expect(journal_says("The session token could not be renewed in 360 seconds (13 tries). The last answer was HTTP 503."),
            "and the journal gives the real reason");
+}
+CASE(a_token_that_ran_out_is_named_when_its_heartbeats_end_the_robot)
+{
+    attach_robot();
+    run(30);
+    server.next("/robot/refresh", Reply{503, ""}, 1000);
+    run(3600);
+    expect(!program, "the robot is off the chart");
+    expect_eq(codes("/robot/heartbeat"), "200,200,200,200,200,403,403,403,403", "the server refuses a heartbeat once the token has run out");
+    expect(journal_says("[TMKR-2004]"), "the journal names the token then, not the licence key");
+    expect(journal_says("no heartbeat has succeeded in 180 seconds (4 tries). The last answer was HTTP 403. "
+                        "The session token could not be renewed in 240 seconds (9 tries). The last answer was HTTP 503."),
+           "and in the end why it could not be renewed");
+}
+CASE(a_computer_clock_that_is_ahead_leaves_the_refresh_its_tries)
+{
+    server.interval = 300;
+    terminal.local_time += 900;   // a token that has just come looks long expired
+    server.next("/robot/refresh", Reply{503, ""}, 1000);
+    attach_robot();
+    run(290);
+    expect(program != nullptr && server.active, "the robot is still on the chart, in its session");
+    run(330);
+    expect(!program, "and leaves it when the server no longer takes the token");
 }
 static void refresh_is_refused(const Reply &reply, const std::string &why)
 {
@@ -485,6 +568,23 @@ CASE(a_refused_refresh_removes_the_robot_unauthorized)
     attach_robot();
     refresh_is_refused(Reply{401, "{\"message\":\"Unauthorized\"}"}, "(HTTP 401): Unauthorized");
 }
+CASE(a_refused_refresh_removes_the_robot_forbidden)
+{
+    attach_robot();
+    refresh_is_refused(Reply{403, "{\"message\":\"Forbidden\"}"}, "(HTTP 403): Forbidden");
+}
+CASE(nothing_but_the_end_follows_a_refused_refresh)
+{
+    server.interval = 239;    // the second heartbeat is due in the second of the refresh,
+    attach<HearsNothing>();   // and the robot leaves the chart one second later
+    run(200);
+    server.next("/robot/refresh", EXPIRED);
+    server.next("/robot/end", NO_CONNECTION);
+    run(60);
+    expect_eq(times("/robot/refresh"), "240", "it does not ask again");
+    expect_eq(times("/robot/end"), "240,241", "the end goes out at once, and again because it did not arrive");
+    expect_eq(times("/robot/heartbeat"), "1", "the heartbeat that is due then does not");
+}
 static const Reply FULL{409, R"({"title":"Maximum Sessions Exceeded","status":409,"code":"TMKR-4004","context":{"active_sessions":1,"max_sessions":1}})"};
 CASE(refused_start_is_waited_out)
 {
@@ -505,6 +605,19 @@ CASE(refused_start_is_waited_out_by_an_indicator)   // whose OnInit() may not wa
     expect(program && program->get_start_refusal() == TMKR_START_OK && server.active, "and it runs once a session is free");
     expect_eq(times("/robot/heartbeat"), "361,421", "with its heartbeats");
     expect(terminal.alerts.size() == 1, "the customer is told once that it waits");
+}
+CASE(an_indicator_loaded_again_while_it_waits_goes_on_waiting)
+{
+    server.next("/robot/start", FULL, 3);
+    attach_indicator();
+    run(90);
+    detach(REASON_CHARTCHANGE);
+    expect(terminal.files.empty() && terminal.timer == 0, "it leaves nothing behind");
+    expect_eq(times("/robot/end"), "", "and has no session to end");
+    attach_indicator();
+    run(90);
+    expect_eq(times("/robot/start"), "0,60,90,150", "loaded again, it tries at once, and then every minute");
+    expect(program != nullptr && server.active, "and it runs once a session is free");
 }
 static void waits_in_vain(int (*attach_it)())
 {
