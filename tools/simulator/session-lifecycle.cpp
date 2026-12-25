@@ -41,6 +41,7 @@ static void expect_eq(const std::string &got, const std::string &want, const std
 
 //--- a robot and an indicator built on the SDK ---------------------------------------------------
 static int max_trades = 3;                  // the robot's one input
+static bool inputs_valid = true;            // whether it takes the one its start gives it
 static int inputs_set = 0, inputs_told = 0; // how often it was given a new value, and told that it was
 class Config : public ITMKR_RobotConfig
 {
@@ -50,7 +51,7 @@ public:
     { m_schema->add_field(CTMKR_ConfigField::create_integer("max_trades"_s, "Max trades"_s, true, 3)); }
     void apply_defaults() override {}
     string to_json() override { return "{\"max_trades\":" + std::to_string(max_trades) + "}"; }
-    bool update_from_json(const CTMKR_JAVal &) override { return true; }
+    bool update_from_json(const CTMKR_JAVal &) override { return inputs_valid; }
     bool update_field(string, string value) override { inputs_set++; max_trades = (int)StringToInteger(value); return true; }
     string get_field_as_string(string) override { return max_trades; }
 };
@@ -468,6 +469,94 @@ CASE(a_refused_refresh_removes_the_robot_unauthorized)
 {
     attach_robot();
     refresh_is_refused(Reply{401, "{\"message\":\"Unauthorized\"}"}, "(HTTP 401): Unauthorized");
+}
+static const Reply FULL{409, R"({"title":"Maximum Sessions Exceeded","status":409,"code":"TMKR-4004","context":{"active_sessions":1,"max_sessions":1}})"};
+CASE(refused_start_is_waited_out)
+{
+    server.next("/robot/start", FULL, 6);
+    attach_robot();
+    expect_eq(times("/robot/start"), "0,60,120,180,240,300,360", "the start is tried again every minute");
+    run(90);
+    expect(program != nullptr && server.active, "and the robot runs once a session is free");
+    expect(terminal.alerts.size() == 1, "the customer is told once that it waits");
+}
+CASE(refused_start_is_waited_out_by_an_indicator)   // whose OnInit() may not wait: every chart of the symbol would
+{
+    server.next("/robot/start", FULL, 6);
+    expect(attach_indicator() == INIT_SUCCEEDED && terminal.utc == START, "OnInit() succeeds, at once");
+    expect(program && program->get_start_refusal() == TMKR_START_MAX_SESSIONS, "the reason can be read while it waits");
+    run(450);
+    expect_eq(times("/robot/start"), "0,60,120,180,240,300,360", "the start is tried again every minute");
+    expect(program && program->get_start_refusal() == TMKR_START_OK && server.active, "and it runs once a session is free");
+    expect_eq(times("/robot/heartbeat"), "361,421", "with its heartbeats");
+    expect(terminal.alerts.size() == 1, "the customer is told once that it waits");
+}
+static void waits_in_vain(int (*attach_it)())
+{
+    server.next("/robot/start", FULL, 8);
+    attach_it();
+    run(500);
+    expect_eq(times("/robot/start"), "0,60,120,180,240,300,360,420", "the start is tried for seven minutes");
+    expect(!program || program->is_killed(), "then the product leaves the chart");
+    expect(terminal.alerts.size() == 2, "the customer is told that it waits, and then that it ends");
+    expect(!terminal.alerts.empty() && terminal.alerts.back().find("[TMKR-4004]") == 0, "and why");
+}
+CASE(refused_start_ends_the_robot_after_the_documented_time) { waits_in_vain(attach_robot); }
+CASE(refused_start_ends_the_indicator_after_the_documented_time)
+{
+    waits_in_vain(attach_indicator);
+    if(program) detach(REASON_CHARTCHANGE);   // MetaTrader 4 cannot remove it: it is still there, switched off
+    expect(attach_indicator() == INIT_SUCCEEDED && server.active, "loaded again, it starts when a session is free");
+}
+CASE(a_robot_taken_off_the_chart_while_it_waits_goes_at_once)
+{
+    server.next("/robot/start", FULL, 100);
+    terminal.stop_at = START + 90;
+    attach_robot();
+    expect_eq(std::to_string(terminal.utc - START) + " s, tries at " + times("/robot/start"), "90 s, tries at 0,60", "it goes when it is told to");
+    expect(!program && terminal.alerts.size() == 1, "and the customer, who took it off, is told nothing more");
+}
+CASE(a_wait_for_a_free_session_goes_on_through_other_faults)
+{
+    server.next("/robot/start", FULL);
+    server.next("/robot/start", Reply{0, "", NO_CONNECTION});
+    server.next("/robot/start", Reply{503, ""});
+    server.next("/robot/start", Reply{429, R"({"title":"Too Many Requests","status":429,"code":"TMKR-3050","context":{"retry_after":30}})"});
+    attach_robot();
+    expect_eq(times("/robot/start"), "0,60,120,180,240", "the start is tried again after each");
+    expect(program && server.active && terminal.alerts.size() == 1, "and the robot runs once a session is free");
+}
+static void refused_for_good(const std::string &tries, const std::string &code)
+{
+    attach_robot();
+    expect_eq(times("/robot/start"), tries, "the start is not tried again");
+    expect(!program, "the robot leaves the chart at once");
+    expect(!terminal.alerts.empty() && terminal.alerts.back().find("[" + code + "]") == 0, "and says why");
+}
+CASE(a_start_refused_for_an_expired_license_is_not_tried_again)
+{
+    server.next("/robot/start", EXPIRED, 9);
+    refused_for_good("0", "TMKR-2005");
+}
+CASE(a_license_that_expires_ends_the_wait_for_a_free_session)
+{
+    server.next("/robot/start", FULL);
+    server.next("/robot/start", EXPIRED, 9);
+    refused_for_good("0,60", "TMKR-2005");
+}
+CASE(a_start_without_a_connection_is_not_tried_again)
+{
+    server.offline = true;
+    refused_for_good("0", "TMKR-3020");
+}
+CASE(a_start_with_an_invalid_configuration_ends_its_session)
+{
+    inputs_valid = false;
+    refused_for_good("0", "TMKR-9010");
+    expect(!server.active, "no session stays open at the server");
+    expect_eq(said("/robot/end", "reason"), "\"error_shutdown\"", "it was ended, as an error");
+    expect_eq(said("/robot/end", "final_stats.shutdown_reason"), "\"Initial configuration from the server failed validation\"", "with the reason");
+    expect(terminal.alerts.size() == 1, "the customer is told once");
 }
 
 int main(int n, char **names)

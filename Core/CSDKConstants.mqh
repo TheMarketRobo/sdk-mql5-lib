@@ -366,6 +366,15 @@
 #define TMKR_TOKEN_REFRESH_GRACE_SECONDS 300
 
 /**
+ * A start the server refuses because the license already has all its sessions (TMKR-4004) is tried again
+ * every TMKR_START_RETRY_SECONDS, for the last time TMKR_START_WAIT_SECONDS after the first try. The
+ * session in the way can be the product's own last one: when the terminal restarts without ending it,
+ * the server does so by itself within that time. See CTMKR_Context::start().
+ */
+#define TMKR_START_RETRY_SECONDS 60
+#define TMKR_START_WAIT_SECONDS 420
+
+/**
  * Default heartbeat interval in seconds.
  * This is the fallback interval if the server doesn't specify one.
  */

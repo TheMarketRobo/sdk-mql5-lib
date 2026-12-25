@@ -527,10 +527,14 @@ bool CTMKR_SessionManager::start_session()
         }
         else
         {
-            Print("SDK Error: Initial configuration from server failed validation. Session NOT active - heartbeats will NOT be sent!");
-            m_is_active = false;
+            Print("SDK Error: Initial configuration from server failed validation. The session ends before its first heartbeat.");
             set_start_refusal(TMKR_START_CONFIG_INVALID, TMKR_ERR_9010,
                               "Initial configuration from the server failed validation", 200);
+            delete response;
+            m_is_active = true;    // it is, at the server: end it there, so that it does not count for the license
+            m_context.terminate(TMKR_END_ERROR_SHUTDOWN, m_start_refusal_detail);
+            m_is_active = false;   // whatever became of that
+            return false;
         }
         
         // Process any initial change requests (robots only)

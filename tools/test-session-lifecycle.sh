@@ -6,6 +6,9 @@
 # chart, in both dialects. It holds, in tools/simulator/session-lifecycle.cpp:
 #
 #   - a start opens one session, over TLS, for this licence, version, magic number and account;
+#   - a start refused because the licence already has all its sessions is tried again every minute, for
+#     seven minutes: a robot waits for that before it trades, an indicator goes on drawing;
+#   - a start whose configuration the robot does not take leaves no session open at the server;
 #   - heartbeats go out one interval of the server apart, also when they fail, each with the next number;
 #   - a token is replaced before it expires, and every call carries the one that counts;
 #   - a refresh that fails is tried again for as long as the server takes the token, and one that is

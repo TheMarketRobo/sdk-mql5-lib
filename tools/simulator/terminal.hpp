@@ -296,6 +296,8 @@ struct Terminal
     //--- The program, and what it does
     bool indicator = false;             // else a robot
     int timer = 0;                      // seconds between two calls of OnTimer(); 0: no timer
+    long stop_at = 0;                   // the right time at which the user takes the program off the chart while one of
+                                        // its handlers runs; 0: never
     ulong timer_at = 0;                 // when the next one is due, in `ticks`
     int event_text = -1;                // the most characters of an event's text that arrive (MetaTrader's documents
                                         // say 63); -1: all of it
@@ -427,6 +429,7 @@ inline uint GetTickCount() { return (uint)terminal.ticks; }   // starts again at
 inline ulong GetTickCount64() { return terminal.ticks; }
 #endif
 inline void Sleep(int ms) { terminal.pass(terminal.indicator ? 1 : ms); }   // an indicator may not sleep, but its loop takes time
+inline bool IsStopped() { return terminal.stop_at && terminal.utc >= terminal.stop_at; }
 inline int GetLastError() { return terminal.last_error; }
 #ifdef __MQL5__
 enum { ACCOUNT_MARGIN_MODE = 150, ACCOUNT_CURRENCY_DIGITS, ACCOUNT_FIFO_CLOSE, ACCOUNT_HEDGE_ALLOWED };

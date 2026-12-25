@@ -44,6 +44,11 @@ private:
     string               m_end_reason;   // in words: the server's, the program's or the SDK's
     string               m_end_code;     // the TMKR-#### the customer is told; "" when the program ended it itself
 
+    // A start that waits for a free session
+    bool m_start_waiting;     // the last try was refused, and another one can succeed
+    uint m_start_first_try;   // GetTickCount() at the first try
+    uint m_start_last_try;    // and at the last one
+
 public:
     CTMKR_SessionManager*       session_manager;
     CTMKR_HeartbeatManager*     heartbeat_manager;
@@ -60,6 +65,8 @@ public:
     ~CTMKR_Context();
 
     bool start();
+    bool is_start_waiting() const;
+    bool is_start_due() const;
     bool try_restore_session();
     void save_session_state();
     void clear_session_state();
@@ -111,6 +118,9 @@ CTMKR_Context::CTMKR_Context(string api_key, string robot_version_uuid, long mag
     m_end_kind            = TMKR_END_NORMAL_SHUTDOWN;
     m_end_reason          = "";
     m_end_code            = "";
+    m_start_waiting       = false;
+    m_start_first_try     = 0;
+    m_start_last_try      = 0;
     session_manager       = NULL;
     heartbeat_manager     = NULL;
     token_manager         = NULL;
@@ -175,12 +185,43 @@ CTMKR_Context::~CTMKR_Context()
 }
 
 //+------------------------------------------------------------------+
-//| Start session                                                     |
+//| Start session. One that is refused because the license already    |
+//| has all its sessions waits for a free one: while                  |
+//| is_start_waiting(), call start() again whenever is_start_due().   |
 //+------------------------------------------------------------------+
 bool CTMKR_Context::start()
 {
     if(CheckPointer(session_manager) == POINTER_INVALID) return false;
-    return session_manager.start_session();
+
+    m_start_last_try = GetTickCount();
+    if(!m_start_waiting) m_start_first_try = m_start_last_try;
+    uint tmkr_waited = (m_start_last_try - m_start_first_try) / 1000;
+
+    if(session_manager.start_session())
+    {
+        // Always printed: the customer was told that it waits.
+        if(m_start_waiting) Print("SDK Info: A session became free after ", tmkr_waited, " seconds. The product has started.");
+        m_start_waiting = false;
+        return true;
+    }
+
+    // A fault that passes by itself does not end the wait. Any other refusal does.
+    ENUM_TMKR_START_REFUSAL tmkr_refusal = session_manager.get_start_refusal();
+    bool tmkr_passes = (tmkr_refusal == TMKR_START_NO_CONNECTION || tmkr_refusal == TMKR_START_SERVER_ERROR ||
+                        tmkr_refusal == TMKR_START_RATE_LIMITED);
+    m_start_waiting = (tmkr_refusal == TMKR_START_MAX_SESSIONS || (m_start_waiting && tmkr_passes)) &&
+                      tmkr_waited < TMKR_START_WAIT_SECONDS;
+    return false;
+}
+
+//+------------------------------------------------------------------+
+//| Whether the start that failed is to be tried again, and whether   |
+//| that is due now                                                   |
+//+------------------------------------------------------------------+
+bool CTMKR_Context::is_start_waiting() const { return m_start_waiting; }
+bool CTMKR_Context::is_start_due() const
+{
+    return m_start_waiting && (GetTickCount() - m_start_last_try) / 1000 >= TMKR_START_RETRY_SECONDS;
 }
 
 //+------------------------------------------------------------------+

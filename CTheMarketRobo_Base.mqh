@@ -277,6 +277,8 @@ public:
     // or a resumed indicator session; TMKR_START_NOT_ATTEMPTED when no start
     // was tried (Strategy Tester, local validation, kill file). The trader has
     // already been alerted with the reason — read these to react in code.
+    // An indicator that waits for a free session (TMKR_START_WAIT_SECONDS) has
+    // TMKR_START_MAX_SESSIONS until then: its on_init() succeeded, and it draws.
     ENUM_TMKR_START_REFUSAL get_start_refusal() const;
     string get_start_refusal_code() const;
 
@@ -289,6 +291,7 @@ protected:
     bool   check_pending_removal();
     void   kill_indicator();
     void   leave_chart();
+    void   tell_start_refusal(bool tmkr_waits);
     void handle_termination_event();
     void handle_termination_requested_event();
     
@@ -691,52 +694,76 @@ int CTMKR_RobotBase::init_common(string api_key, long magic_number, ENUM_TMKR_PR
         return INIT_SUCCEEDED;
     }
 
-    if(!m_sdk_context.start())
+    bool tmkr_started = m_sdk_context.start();
+    if(m_sdk_context.is_start_waiting())
     {
-        // Tell the trader WHY the server refused (expired license, key not
-        // recognized, max sessions, ...) instead of reporting every refusal
-        // as a connection problem. Copy the reason out BEFORE the context —
-        // and the session manager that holds it — is deleted.
-        string tmkr_message = "The product could not start. Please remove it and add it again.";
-        string tmkr_detail  = "POST /robot/start was not sent (no session manager).";
-        m_start_refusal      = TMKR_START_NOT_ATTEMPTED;
-        m_start_refusal_code = "";
-        CTMKR_SessionManager* tmkr_session = m_sdk_context.session_manager;
-        if(CheckPointer(tmkr_session) != POINTER_INVALID)
-        {
-            m_start_refusal      = tmkr_session.get_start_refusal();
-            m_start_refusal_code = tmkr_session.get_start_refusal_code();
-            tmkr_message         = tmkr_session.get_start_refusal_message();
-            if(tmkr_session.get_start_http_status() > 0)
-                tmkr_detail = "POST /robot/start answered HTTP " + IntegerToString(tmkr_session.get_start_http_status());
-            else
-                tmkr_detail = "POST /robot/start got no HTTP response";
-            if(tmkr_session.get_start_refusal_detail() != "")
-                tmkr_detail = tmkr_detail + ": " + tmkr_session.get_start_refusal_detail();
-        }
-        if(m_start_refusal_code == "")
-            m_start_refusal_code = TMKR_ERR_9010;
-
-        delete m_sdk_context;
-        m_sdk_context = NULL;
-
+        tell_start_refusal(true);
         if(is_ind)
         {
-            TMKRUserErrorCodedWithDetails(m_start_refusal_code, tmkr_message, tmkr_detail);
-            m_pending_removal = true;
+            // It must not Sleep(): on_timer() tries again, and it draws meanwhile.
+            EventSetTimer(1);
+            return INIT_SUCCEEDED;
         }
-        else
+        // A robot waits here, because it must not trade without a session.
+        // IsStopped(): it is taken off the chart meanwhile.
+        while(m_sdk_context.is_start_waiting() && !IsStopped())
         {
-            TMKRUserErrorCodedWithDetails(m_start_refusal_code, tmkr_message + " The robot will be removed.", tmkr_detail);
-            ExpertRemove();
+            Sleep(1000);
+            if(m_sdk_context.is_start_due()) tmkr_started = m_sdk_context.start();
         }
+    }
+    if(!tmkr_started)
+    {
+        if(!IsStopped()) tell_start_refusal(false);
+        delete m_sdk_context;
+        m_sdk_context = NULL;
+        if(is_ind) m_pending_removal = true;
+        else ExpertRemove();
         return INIT_FAILED;
     }
 
     m_start_refusal = TMKR_START_OK;
+    m_start_refusal_code = "";
     if(SDKShouldLogInfo()) Print("SDK Info: Session started successfully!");
     EventSetTimer(1);
     return INIT_SUCCEEDED;
+}
+
+//+------------------------------------------------------------------+
+//| Tell the trader WHY the server refused the start (expired         |
+//| license, key not recognized, max sessions, ...) instead of        |
+//| reporting every refusal as a connection problem, and whether it   |
+//| is tried again.                                                   |
+//+------------------------------------------------------------------+
+void CTMKR_RobotBase::tell_start_refusal(bool tmkr_waits)
+{
+    string tmkr_message = "The product could not start. Please remove it and add it again.";
+    string tmkr_detail  = "POST /robot/start was not sent (no session manager).";
+    m_start_refusal      = TMKR_START_NOT_ATTEMPTED;
+    m_start_refusal_code = "";
+    CTMKR_SessionManager* tmkr_session = m_sdk_context.session_manager;
+    if(CheckPointer(tmkr_session) != POINTER_INVALID)
+    {
+        m_start_refusal      = tmkr_session.get_start_refusal();
+        m_start_refusal_code = tmkr_session.get_start_refusal_code();
+        tmkr_message         = tmkr_session.get_start_refusal_message();
+        if(tmkr_session.get_start_http_status() > 0)
+            tmkr_detail = "POST /robot/start answered HTTP " + IntegerToString(tmkr_session.get_start_http_status());
+        else
+            tmkr_detail = "POST /robot/start got no HTTP response";
+        if(tmkr_session.get_start_refusal_detail() != "")
+            tmkr_detail = tmkr_detail + ": " + tmkr_session.get_start_refusal_detail();
+    }
+    if(m_start_refusal_code == "")
+        m_start_refusal_code = TMKR_ERR_9010;
+
+    if(tmkr_waits)
+        tmkr_message += " Or wait: it tries again every " + IntegerToString(TMKR_START_RETRY_SECONDS) + " seconds for " +
+                        IntegerToString(TMKR_START_WAIT_SECONDS / 60) + " minutes. If it runs nowhere else, " +
+                        "its last session is still open and will end by itself.";
+    else if(is_robot_mode())
+        tmkr_message += " The robot will be removed.";
+    TMKRUserErrorCodedWithDetails(m_start_refusal_code, tmkr_message, tmkr_detail);
 }
 
 //+------------------------------------------------------------------+
@@ -832,8 +859,28 @@ void CTMKR_RobotBase::on_timer()
     if(is_indicator_mode() && check_pending_removal())
         return;
 
-    if(CheckPointer(m_sdk_context) != POINTER_INVALID)
-        m_sdk_context.on_timer();
+    if(CheckPointer(m_sdk_context) == POINTER_INVALID) return;
+
+    // An indicator that waits for a free session (see init_common())
+    if(m_sdk_context.is_start_waiting())
+    {
+        if(!m_sdk_context.is_start_due()) return;
+        if(m_sdk_context.start())
+        {
+            m_start_refusal = TMKR_START_OK;
+            m_start_refusal_code = "";
+        }
+        else if(!m_sdk_context.is_start_waiting())
+        {
+            tell_start_refusal(false);
+            delete m_sdk_context;   // so no kill file is written: loaded again, it may try again
+            m_sdk_context = NULL;
+            leave_chart();
+        }
+        return;
+    }
+
+    m_sdk_context.on_timer();
 }
 
 //+------------------------------------------------------------------+
