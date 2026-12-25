@@ -45,7 +45,8 @@ themarketrobo/                    # SDK root (e.g. MQL5/Include/themarketrobo/ o
 │   ├── CSessionSymbol.mqh        # Symbol data
 │   └── CFinalStats.mqh          # Session statistics
 ├── Utils/                        # Utility classes
-│   └── CSDK_Events.mqh          # Event definitions
+│   ├── CSDK_Events.mqh          # Event definitions
+│   └── CSDKSealedFile.mqh       # The file that keeps an indicator's session
 ├── TMR_Platform.mqh              # MQL4/MQL5 platform compatibility layer
 ├── CTheMarketRobo_Base.mqh       # Unified base class (EAs and Indicators)
 ├── CTheMarketRobo_Bot_Base.mqh  # Backwards-compat alias for CTheMarketRobo_Base

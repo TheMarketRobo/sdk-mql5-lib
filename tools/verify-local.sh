@@ -68,6 +68,11 @@
 #   |                 | server's switch a heartbeat is v1.5.0's, byte for byte; with    |
 #   |                 | it, every deal is sent until the server acknowledges it.        |
 #   |                 | Local-only; NOTE where clang++ or python3 is missing.           |
+#   | session-state   | tools/test-session-state.sh (SDK v1.6.2): the session an        |
+#   |                 | indicator keeps for its next load, run in the same simulator:   |
+#   |                 | the next load goes on in it, only its API key opens the file,   |
+#   |                 | and an older build's files are taken over. Local-only; NOTE     |
+#   |                 | where clang++ or python3 is missing.                            |
 #   | licence-redproof| tools/test-gate-licence-files.sh: breaks one thing at a time in |
 #   |                 | a scratch copy (each required file removed once, each rule      |
 #   |                 | broken once, the allowed exceptions in both directions) and     |
@@ -251,6 +256,11 @@ gate_sdk_identity() { bash "$ROOT/tools/test-sdk-identity.sh"; }
 gate_deal_reporting() { bash "$ROOT/tools/test-deal-reporting.sh"; }
 
 # ---------------------------------------------------------------------------
+# session-state — an indicator's saved session, both dialects in a simulated terminal. LOCAL-ONLY.
+# ---------------------------------------------------------------------------
+gate_session_state() { bash "$ROOT/tools/test-session-state.sh"; }
+
+# ---------------------------------------------------------------------------
 # licence-redproof — the licence gate's own test: one break at a time. LOCAL-ONLY.
 # ---------------------------------------------------------------------------
 gate_licence_redproof() { bash "$ROOT/tools/test-gate-licence-files.sh"; }
@@ -290,6 +300,7 @@ run_gate "session-continuity" gate_session_continuity
 run_gate "final-stats"      gate_final_stats
 run_gate "sdk-identity"     gate_sdk_identity
 run_gate "deal-reporting"   gate_deal_reporting
+run_gate "session-state"    gate_session_state
 run_gate "licence-redproof" gate_licence_redproof
 
 printf '\n=== verify-local summary (required-checks mirror + local-only gates) ===\n%s' "$SUMMARY"

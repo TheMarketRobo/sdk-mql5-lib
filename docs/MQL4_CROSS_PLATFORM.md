@@ -25,7 +25,7 @@ The MQL5 compiler defines `__MQL5__`; the MQL4 compiler defines `__MQL4__`. The 
 | `CheckPointer`, `POINTER_INVALID` | Identical |
 | `CHARTEVENT_CUSTOM` | Identical |
 | `IsStopped` | Identical |
-| `FileOpen`, `FileWrite`, `FileRead`, `FileDelete`, `FileIsExist` | Identical — used for session persistence and kill files |
+| `FileOpen`, `FileReadArray`, `FileWriteArray`, `FileSeek`, `FileFindFirst`, `FileDelete`, `FileIsExist` | Identical — used for session persistence and kill files |
 
 ---
 
@@ -126,11 +126,11 @@ if(CheckPointer(g_indicator) != POINTER_INVALID && g_indicator.is_killed())
 
 The indicator's deinit/reinit cycle fires on timeframe changes (`REASON_CHARTCHANGE`). Without Layer 3, the indicator would reinitialize with a new session. The kill file prevents this:
 
-- **On termination:** SDK writes `TMR_killed_{chartId}_{apiKeyPrefix}.dat` to the MQL data folder
+- **On termination:** SDK writes `TMR_killed_{ChartID}_{id}.dat` to the MQL data folder
 - **On reinit:** `init_common()` checks for the kill file before `try_restore_session()`. If found, it sets `m_killed = true` and returns `INIT_SUCCEEDED` (so timer/events fire but do nothing)
 - **On manual removal:** When the user right-clicks and deletes the indicator (`REASON_REMOVE`), `on_deinit()` calls `clear_kill_file()`, allowing a fresh session if re-added later
 
-**Kill file naming:** `TMR_killed_{ChartID}_{first 8 chars of API key}.dat` — same pattern as the session state file but with a different prefix.
+**Kill file naming:** `TMR_killed_{ChartID}_{id}.dat` — same pattern as the session state file, `TMR_state_{ChartID}_{id}.dat`, but with a different prefix. `{id}` is 16 hex digits that the SDK works out from the API key: the same key always gives the same ones. SDK 1.6.1 and older named both files in another way; when an indicator loads, it takes over the ones an older build of it left on that chart.
 
 ---
 

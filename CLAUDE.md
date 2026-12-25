@@ -37,7 +37,7 @@ The parent repo (`mql5-sample-lib`) contains the sample integrations. The standa
 
 ## Language
 
-MQL4/MQL5 (C++-like). Files are `.mqh` headers — no standalone compilation. Compilation requires MetaEditor (MetaTrader IDE); there is no CLI build system. Only MetaEditor proves that a change compiles, and only a chart shows it against a real account. What the SDK sends to the server can be tested without either: `tools/simulator/` runs the headers in a simulated terminal (see `deal-reporting` below).
+MQL4/MQL5 (C++-like). Files are `.mqh` headers — no standalone compilation. Compilation requires MetaEditor (MetaTrader IDE); there is no CLI build system. Only MetaEditor proves that a change compiles, and only a chart shows it against a real account. What the SDK sends to the server can be tested without either: `tools/simulator/` runs the headers in a simulated terminal (see `deal-reporting` and `session-state` below).
 
 ## CI and local verification
 
@@ -109,12 +109,16 @@ written (no version-shaped string literal in `Services/`; the WinINet user agent
 `MAGIC_NUMBER_IN_USE` start warning as a user error, and the default log level is
 `TMKR_LOG_ERROR`. The wrapper's required `sdk-version-consistency` job checks the literal rule
 again from its side of the gitlink. And so is `deal-reporting`, `tools/test-deal-reporting.sh`
-(v1.6.0), the one test here that **runs** the SDK: `tools/simulator/mql2cpp.py` translates the headers
+(v1.6.0), which **runs** the SDK: `tools/simulator/mql2cpp.py` translates the headers
 into C++, `terminal.hpp` stands in for the terminal, and `deal-reporting.cpp` drives a robot against a
 test server in both dialects. It holds that a heartbeat without the server's switch is v1.5.0's, byte
 for byte, that with it every deal of the robot, and no other trade, is sent until the server
 acknowledges it, and that the trades change nothing else the robot sends. It takes about fifteen
 seconds and needs `clang++` and `python3` (without them: NOTE).
+The same simulator runs `session-state`, `tools/test-session-state.sh` (v1.6.2): an indicator is
+loaded, taken off the chart and loaded again. It holds that the next load goes on in the session, that
+only the API key and the name a file was written with open it, that no file and no file name shows a
+part of an API key or of a token, and that the files of SDK 1.6.1 and older are taken over.
 When the SDK starts to use a terminal function the simulator lacks, `clang++` names it: add it to
 `terminal.hpp`.
 And so is `licence-redproof`, `tools/test-gate-licence-files.sh`
@@ -139,7 +143,7 @@ section **in the same PR**. Full fleet contract: hub's `.claude/rules/local-veri
 - `Services/` — `CHttpService`, `CWinINetHttpService`, `CDataCollectorService`, `Json.mqh` (CJAVal)
 - `Models/` — pure data structs (`CConfigField`, `CConfigSchema`, `CSessionSymbol`, `CFinalStats`)
 - `Interfaces/IRobotConfig.mqh` — abstract base for vendor config
-- `Utils/` — `CSDKLogger`, `CSDKUserErrors`, `CSDK_Events`
+- `Utils/` — `CSDKLogger`, `CSDKUserErrors`, `CSDK_Events`, `CSDKSealedFile` (an indicator's saved session)
 - `docs/` — `API_REFERENCE.md`, `MQL4_CROSS_PLATFORM.md`, `STRATEGY_TESTER_GUIDE.md`, integration booklets, schemas
 
 ## Detailed guides (`.claude/rules/`)

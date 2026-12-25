@@ -657,6 +657,8 @@ int CTMKR_RobotBase::init_common(string api_key, long magic_number, ENUM_TMKR_PR
 
     print_sdk_configuration();
 
+    if(is_ind) m_sdk_context.take_over_old_files();   // of a build with SDK 1.6.1 or older
+
     // Security: check if this indicator was previously killed (terminated by server).
     // The kill file persists across timeframe changes to prevent session restart.
     if(is_ind && m_sdk_context.check_kill_file())

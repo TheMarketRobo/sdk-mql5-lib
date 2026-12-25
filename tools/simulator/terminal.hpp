@@ -90,13 +90,15 @@ inline bool operator!=(const string &a, const string &b) { return a.s != b.s; }
 
 //--- arrays -------------------------------------------------------------------------------------
 struct MqlSize { long n; explicit MqlSize(long v) : n(v) {} };
+// An element that nobody has set: MQL promises no value for it, so a number is not 0 here.
+template <class T> T unset() { if constexpr(std::is_arithmetic_v<T>) return (T)0xA5A5A5A5u; else return T(); }
 template <class T> class MqlArray
 {
 public:
     std::vector<T> v;
     bool sized = false;   // declared with a size, or with its values: it never grows
     MqlArray() {}
-    explicit MqlArray(MqlSize n) : v((size_t)n.n), sized(true) {}
+    explicit MqlArray(MqlSize n) : v((size_t)n.n, unset<T>()), sized(true) {}
     MqlArray(std::initializer_list<T> i) : v(i), sized(true) {}
     void check(long i) const
     {
@@ -108,7 +110,8 @@ public:
 };
 template <> class MqlArray<bool>;   // std::vector<bool> has no references; the SDK keeps no such array
 template <class T> int ArraySize(const MqlArray<T> &a) { return (int)a.v.size(); }
-template <class T> int ArrayResize(MqlArray<T> &a, long n, long = 0) { a.v.resize((size_t)n); return (int)n; }
+template <class T> int ArrayResize(MqlArray<T> &a, long n, long = 0) { a.v.resize((size_t)n, unset<T>()); return (int)n; }
+template <class T, class V> int ArrayInitialize(MqlArray<T> &a, V value) { a.v.assign(a.v.size(), (T)value); return ArraySize(a); }
 template <class T> bool ArraySort(MqlArray<T> &a) { std::sort(a.v.begin(), a.v.end()); return true; }
 enum { WHOLE_ARRAY = -1 };
 template <class A, class B> int ArrayCopy(MqlArray<A> &to, const MqlArray<B> &from, int start = 0, int at = 0, int n = WHOLE_ARRAY)
@@ -116,7 +119,7 @@ template <class A, class B> int ArrayCopy(MqlArray<A> &to, const MqlArray<B> &fr
     long count = std::max(0L, (long)from.v.size() - at);
     if(n >= 0) count = std::min(count, (long)n);
     if(to.sized) count = std::max(0L, std::min(count, (long)to.v.size() - start));   // what does not fit is left out
-    else if((long)to.v.size() < start + count) to.v.resize((size_t)(start + count));
+    else if((long)to.v.size() < start + count) to.v.resize((size_t)(start + count), unset<A>());
     std::copy_n(from.v.begin() + at, count, to.v.begin() + start);
     return (int)count;
 }
@@ -203,7 +206,7 @@ public:
 enum {
     INVALID_HANDLE = -1, INIT_SUCCEEDED = 0, INIT_FAILED = 1, CHARTEVENT_CUSTOM = 1000,
     TIME_DATE = 1, TIME_MINUTES = 2, TIME_SECONDS = 4, CP_UTF8 = 65001, FILE_READ = 1, FILE_WRITE = 2, FILE_TXT = 4,
-    FILE_ANSI = 8, DRAW_NONE = 0, CHART_WINDOWS_TOTAL = 600, INDICATOR_SHORTNAME,
+    FILE_ANSI = 8, FILE_BIN = 16, DRAW_NONE = 0, CHART_WINDOWS_TOTAL = 600, INDICATOR_SHORTNAME,
     REASON_PROGRAM = 0, REASON_REMOVE, REASON_RECOMPILE, REASON_CHARTCHANGE, REASON_CHARTCLOSE,
     REASON_PARAMETERS, REASON_ACCOUNT, REASON_TEMPLATE, REASON_INITFAILED, REASON_CLOSE,
 };
@@ -274,7 +277,8 @@ struct Request
     int code = 0;          // the answer's code; 0: the program got none
 };
 struct NetHandle { Request request; Reply reply; long timeout = 30000; size_t read = 0; };   // one of wininet.dll's
-struct OpenFile { std::string name; size_t at; };
+struct OpenFile { std::string name; size_t at; int flags; };
+struct Remains { std::string name, bytes; };
 struct ChartEvent { int id; long number; double real; string text; };
 struct Terminal
 {
@@ -295,12 +299,17 @@ struct Terminal
 
     //--- The program, and what it does
     bool indicator = false;             // else a robot
+    long chart = 77;                    // ChartID()
     int timer = 0;                      // seconds between two calls of OnTimer(); 0: no timer
     ulong timer_at = 0;                 // when the next one is due, in `ticks`
     std::vector<std::string> alerts, journal;            // what Alert() showed and Print() wrote
     int last_error = 0;                 // GetLastError()
     std::map<std::string, std::string> files;            // by name; they outlive the program that wrote them
     std::map<int, OpenFile> open_files;
+    std::map<long, std::deque<std::string>> searches;    // what FileFindFirst() found and nobody has read yet
+    std::vector<Remains> remains;       // what a file held when it was deleted or emptied: neither overwrites the disk
+    bool read_only = false;             // no file can be opened to write
+    size_t disk_room = SIZE_MAX;        // how many bytes can still be written
     std::map<long, NetHandle> net;      // wininet.dll's open handles
     uint system_error = 0;              // and kernel32::GetLastError()
     int last_handle = 0;
@@ -350,6 +359,7 @@ inline int StringReplace(string &s, const string &a, const string &b)
 inline int StringSplit(const string &s, ushort sep, MqlArray<string> &out)
 {
     out.v.clear();
+    if(s.s.empty()) return 0;
     std::string part;
     for(char c : s.s) if((ushort)(uchar)c == sep) { out.v.push_back(string(part)); part.clear(); } else part += c;
     out.v.push_back(string(part));
@@ -463,7 +473,7 @@ inline void EventKillTimer() { terminal.timer = 0; }
 inline bool EventChartCustom(long, int id, long number, double real, const string &text)
 { terminal.events.push_back({CHARTEVENT_CUSTOM + id, number, real, text}); return true; }
 inline void ExpertRemove() { terminal.removed++; }
-inline long ChartID() { return 77; }
+inline long ChartID() { return terminal.chart; }
 inline void ChartRedraw(long = 0) {}
 inline int ChartIndicatorsTotal(long, int) { return 0; }
 inline string ChartIndicatorName(long, int, int) { return ""; }
@@ -472,33 +482,100 @@ inline int ChartWindowFind() { return 0; }
 inline int ChartWindowFind(long, const string &) { return 0; }
 inline long ChartGetInteger(long, int, int = 0) { return 0; }
 
-//--- files: a text is written from its start or read line by line ---------------------------------
+//--- files: one folder, which every program of the terminal can read --------------------------------
 inline bool FileIsExist(const string &name, int = 0) { return terminal.files.count(name.s) > 0; }
+inline bool FileDelete(const string &name, int = 0)
+{
+    if(!FileIsExist(name)) return false;
+    terminal.remains.push_back({name.s, terminal.files[name.s]});
+    return terminal.files.erase(name.s) > 0;
+}
 inline int FileOpen(const string &name, int flags, short = 0, uint = 0)
 {
-    if(!(flags & FILE_TXT) || !(flags & FILE_READ) == !(flags & FILE_WRITE)) mql_stop("this way to open a file is not simulated");
-    if(flags & FILE_WRITE) terminal.files[name.s].clear();
-    else if(!FileIsExist(name)) { terminal.last_error = 5004; return INVALID_HANDLE; }
-    terminal.open_files[++terminal.last_handle] = OpenFile{name.s, 0};
+    const bool reads = flags & FILE_READ, writes = flags & FILE_WRITE;
+    if((!reads && !writes) || !(flags & FILE_TXT) == !(flags & FILE_BIN)) mql_stop("this way to open a file is not simulated");
+    if(writes ? terminal.read_only : !FileIsExist(name)) { terminal.last_error = 5004; return INVALID_HANDLE; }
+    if(!reads) FileDelete(name);   // FILE_WRITE alone makes the file again, empty
+    // Where FILE_READ|FILE_WRITE begins the reference does not say. Here it is the end, so a program has to seek.
+    const size_t at = reads && writes ? terminal.files[name.s].size() : 0;
+    terminal.files[name.s];
+    terminal.open_files[++terminal.last_handle] = OpenFile{name.s, at, flags};
     return terminal.last_handle;
 }
-inline OpenFile &open_file(int handle)
+inline OpenFile &open_file(int handle, int flags = 0)
 {
     if(!terminal.open_files.count(handle)) mql_stop("a file handle that is not open");
+    if((terminal.open_files[handle].flags & flags) != flags) mql_stop("the file was not opened for this");
     return terminal.open_files[handle];
 }
 inline void FileClose(int handle) { open_file(handle); terminal.open_files.erase(handle); }
-inline bool FileDelete(const string &name, int = 0) { return terminal.files.erase(name.s) > 0; }
-inline uint FileWriteString(int handle, const string &text, int = -1)
-{ terminal.files[open_file(handle).name] += text.s; return (uint)text.s.size(); }
-inline string FileReadString(int handle, int = -1)
+inline void FileFlush(int handle) { open_file(handle); }
+inline ulong FileSize(int handle) { return terminal.files[open_file(handle).name].size(); }
+inline bool FileSeek(int handle, long offset, int origin)
 {
     OpenFile &file = open_file(handle);
+    const long size = (long)FileSize(handle), to = offset + (origin == SEEK_SET ? 0 : origin == SEEK_CUR ? (long)file.at : size);
+    if(to < 0 || to > size) return false;
+    file.at = (size_t)to;
+    return true;
+}
+inline uint write_bytes(int handle, int kind, std::string bytes)
+{
+    OpenFile &file = open_file(handle, FILE_WRITE | kind);
+    bytes.resize(std::min(bytes.size(), terminal.disk_room));
+    terminal.disk_room -= bytes.size();
+    terminal.files[file.name].replace(file.at, bytes.size(), bytes);
+    file.at += bytes.size();
+    return (uint)bytes.size();
+}
+inline uint FileWriteString(int handle, const string &text, int = -1) { return write_bytes(handle, FILE_TXT, text.s); }
+inline string FileReadString(int handle, int = -1)   // one line
+{
+    OpenFile &file = open_file(handle, FILE_READ | FILE_TXT);
     const std::string &all = terminal.files[file.name];
     const size_t end = std::min(all.find("\r\n", file.at), all.size());
     const std::string line = all.substr(file.at, end - file.at);
     file.at = std::min(end + 2, all.size());
     return line;
+}
+inline uint FileWriteArray(int handle, const MqlArray<uchar> &a, int start = 0, int n = WHOLE_ARRAY)
+{
+    MqlArray<uchar> part;
+    ArrayCopy(part, a, 0, start, n);
+    return write_bytes(handle, FILE_BIN, std::string(part.v.begin(), part.v.end()));
+}
+inline uint FileReadArray(int handle, MqlArray<uchar> &a, int start = 0, int n = WHOLE_ARRAY)   // to the file's end, unless n says less
+{
+    OpenFile &file = open_file(handle, FILE_READ | FILE_BIN);
+    const std::string bytes = terminal.files[file.name].substr(file.at);
+    MqlArray<uchar> all;
+    all.v.assign(bytes.begin(), bytes.end());
+    const int count = ArrayCopy(a, all, start, 0, n);
+    file.at += (size_t)count;
+    return (uint)count;
+}
+inline bool FileFindNext(long search, string &name)
+{
+    if(!terminal.searches.count(search)) mql_stop("a search that is not open");
+    std::deque<std::string> &found = terminal.searches[search];
+    if(found.empty()) return false;
+    name = found.front();
+    found.pop_front();
+    return true;
+}
+inline void FileFindClose(long search)
+{ if(!terminal.searches.erase(search)) mql_stop("a search that is not open"); }
+inline long FileFindFirst(const string &filter, string &name, int = 0)
+{
+    const std::string head = filter.s.substr(0, filter.s.find('*'));
+    if(head.size() + 1 != filter.s.size()) mql_stop("only a filter that ends in its one * is simulated");
+    std::deque<std::string> found;
+    for(const auto &file : terminal.files) if(!file.first.compare(0, head.size(), head)) found.push_back(file.first);
+    if(found.empty()) return INVALID_HANDLE;
+    const long search = ++terminal.last_handle;
+    terminal.searches[search] = found;
+    FileFindNext(search, name);
+    return search;
 }
 
 //--- the network --------------------------------------------------------------------------------

@@ -5,6 +5,7 @@ paths:
   - "**/TheMarketRobo_SDK.mqh"
   - "**/CTheMarketRobo_Base.mqh"
   - "**/Utils/CSDK_Events.mqh"
+  - "**/Utils/CSDKSealedFile.mqh"
 ---
 > SDK internal architecture (extracted verbatim from CLAUDE.md, 2026-05-31 split). Read when editing managers/services or the public entry class.
 
@@ -31,6 +32,7 @@ TheMarketRobo_SDK.mqh
     ├── Core/CHeartbeatManager.mqh         (Periodic POST /robot/heartbeat)
     ├── Core/CConfigurationManager.mqh     (Config change validation)
     ├── Core/CSymbolManager.mqh            (Symbol change tracking)
+    ├── Utils/CSDKSealedFile.mqh           (A file only its API key opens: an indicator's saved session)
     ├── Core/CSDKContext.mqh               (Service container)
     └── CTheMarketRobo_Base.mqh            (Public entry point class)
 ```
@@ -68,4 +70,10 @@ SDK components communicate via MQL's custom chart event mechanism (`CSDK_Events.
 
 ## Session Persistence (Indicators Only)
 
-Indicators undergo non-destructive deinit/reinit on chart changes, timeframe changes, and recompiles. The SDK saves session state (JWT, session_id) to a file on non-destructive deinit and restores it on reinit, avoiding a new `/robot/start` call. Destructive deinit (indicator removed from chart) sends `/robot/end`.
+Indicators undergo non-destructive deinit/reinit on chart changes, timeframe changes, and recompiles. The SDK saves session state (JWT, session_id) to a sealed file on non-destructive deinit and restores it on reinit, avoiding a new `/robot/start` call. Destructive deinit (indicator removed from chart) sends `/robot/end`.
+
+- **The file** is `TMR_state_{chartId}_{id}.dat`, used once: `try_restore_session()` reads and deletes it. The kill file is `TMR_killed_{chartId}_{id}.dat`. `{id}` is `TMKRFileId(api_key)`.
+- **Every program of the terminal shares the folder of these files.** So session data goes there only through `TMKRSealedWrite()` / `TMKRSealedRead()` (`Utils/CSDKSealedFile.mqh`), and a file's name takes from the API key only its `TMKRFileId()`. The kill file holds the time it was written, nothing else.
+- **A file that does not open** (another API key, another name, a changed byte) is treated as no file: a new session starts.
+- **Files of SDK 1.6.1 and older:** `take_over_old_files()` runs before both files are looked for. It is the only code that knows their names and layout.
+- `bash tools/test-session-state.sh` runs all of this in the simulated terminal, in both dialects.
