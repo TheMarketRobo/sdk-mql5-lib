@@ -8,7 +8,10 @@ and a file may use what a later file declares. clang++ resolves the includes and
 puts every declaration before every function body. A construct it does not know shows up as
 a C++ compile error. The language and the terminal themselves are in terminal.hpp.
 
-    mql2cpp.py <sdk root> <4|5> > sdk.cpp
+    mql2cpp.py <sdk root> <4|5> [--dll] > sdk.cpp
+
+Without --dll it is the build of a robot that defines TMKR_NO_WININET. With it the SDK keeps the
+transport through wininet.dll, an indicator's only one.
 """
 import re
 import subprocess
@@ -24,18 +27,19 @@ IDENT = re.compile(r"[A-Za-z_]\w*$")
 TERMINAL_CLASSES = {"CObject", "CArrayObj", "CArrayString"}
 
 
-def preprocess(root, dialect):
+def preprocess(root, dialect, dll):
     """The SDK as one file of one dialect, without the terminal's own `#include <...>` library."""
     with tempfile.TemporaryDirectory() as tmp:
         for path in root.rglob("*.mqh"):
             out = Path(tmp) / path.relative_to(root)
             out.parent.mkdir(parents=True, exist_ok=True)
             text = path.read_text(encoding="utf-8", errors="replace")
-            text = re.sub(r"(?m)^[ \t]*#(?:property|import|include[ \t]*<).*$", "", text)
+            text = re.sub(r'(?ms)^[ \t]*#import[ \t]+".*?^[ \t]*#import[ \t]*$', "", text)   # terminal.hpp has them
+            text = re.sub(r"(?m)^[ \t]*#(?:property|include[ \t]*<).*$", "", text)
             out.write_text("#pragma once\n" + text, encoding="utf-8")   # MetaEditor includes a file once
         run = subprocess.run(
             ["clang++", "-E", "-P", "-undef", "-nostdinc", "-x", "c++", "-w", f"-D__MQL{dialect}__",
-             "-DTMKR_NO_WININET", str(Path(tmp) / "TheMarketRobo_SDK.mqh")],
+             *([] if dll else ["-DTMKR_NO_WININET"]), str(Path(tmp) / "TheMarketRobo_SDK.mqh")],
             capture_output=True, text=True)
         if run.returncode:
             sys.exit(run.stderr)
@@ -48,11 +52,12 @@ def solid(tokens):
 
 def top_level(tokens):
     """Yield (kind, tokens) for each top-level item: a type, a function or a declaration."""
-    item, depth, parens = [], 0, 0
+    item, depth, parens, assigned = [], 0, 0, False
     for tok in tokens:
         if not item and tok.isspace():
             continue
         item.append(tok)
+        assigned |= tok == "=" and not depth and not parens     # `T a[] = {...};`, not a default argument
         parens += (tok == "(") - (tok == ")")
         depth += (tok == "{") - (tok == "}")
         if depth or parens:
@@ -61,10 +66,10 @@ def top_level(tokens):
         is_type = head[0] in ("class", "struct", "enum")
         if tok == ";":
             yield ("enum" if head[0] == "enum" else "type" if is_type and "{" in head else "decl"), item
-            item = []
-        elif tok == "}" and not is_type and "=" not in head[:head.index("{")]:
+            item, assigned = [], False
+        elif tok == "}" and not is_type and not assigned:
             yield "function", item
-            item = []
+            item, assigned = [], False
     if solid(item):
         sys.exit("unterminated item: " + "".join(item)[:200])
 
@@ -173,7 +178,7 @@ def rewrite(tokens, classes, members, reference_args):
             toks[index[start]] = "(*" + toks[index[start]]
             toks[index[k]] += ")"
 
-    # Arrays: `T name[]`, `const T &name[]`, `T name[N]`
+    # Arrays: `T name[]`, `const T &name[]`, `T name[N]`, `T name[N][N] = {...}`
     for k in range(1, len(index) - 2):
         if toks[index[k + 1]] != "[" or not IDENT.match(toks[index[k]]) or toks[index[k]] == "operator":
             continue
@@ -187,11 +192,17 @@ def rewrite(tokens, classes, members, reference_args):
         if not IDENT.match(type_name) or type_name in ("return", "delete", "new", "case", "else") or \
                 (star and type_name not in classes):
             continue
-        close, size = k + 2, ""
+        close, size, element = k + 2, "", type_name + ("*" if star else "")
         while toks[index[close]] != "]":
             size += toks[index[close]]
             close += 1
-        toks[index[before]] = f"MqlArray<{type_name}{'*' if star else ''}>"
+        if toks[index[close + 1]] == "[":
+            last = next(j for j in range(close + 2, len(index)) if toks[index[j]] == "]")
+            if toks[index[last + 1]] == "=":
+                close, element = last, f"MqlArray<{element}>"
+        if toks[index[close + 1]] == "=":
+            size = ""       # the initialiser gives it
+        toks[index[before]] = f"MqlArray<{element}>"
         if star:
             toks[index[before + 1]] = ""
         for j in range(k + 1, close + 1):
@@ -199,6 +210,19 @@ def rewrite(tokens, classes, members, reference_args):
         if size:
             toks[index[k]] += f"{{MqlSize({size})}}"
     return [t + "_s" if t.startswith('"') else t for t in toks]
+
+
+def without_defaults(function):
+    """A function whose prototype already has its default arguments, without them."""
+    out, depth, skip = [], 0, False
+    for i, tok in enumerate(function):
+        if tok == "{" and depth == 0:
+            return out + function[i:]
+        depth += (tok == "(") - (tok == ")")
+        skip = depth > 0 and (tok == "=" or skip) and not (tok == "," and depth == 1)
+        if not skip:
+            out.append(tok)
+    return out
 
 
 def reference_parameters(items, classes):
@@ -223,8 +247,8 @@ def reference_parameters(items, classes):
     return found
 
 
-def translate(root, dialect):
-    tokens = TOKEN.findall(preprocess(root, dialect))
+def translate(root, dialect, dll):
+    tokens = TOKEN.findall(preprocess(root, dialect, dll))
     toks = solid(tokens)
     classes = TERMINAL_CLASSES | {toks[i + 1] for i, t in enumerate(toks) if t in ("class", "struct")}
     items = list(top_level(tokens))
@@ -239,15 +263,16 @@ def translate(root, dialect):
     out = {"enum": [], "type": [], "prototype": [], "decl": [], "function": []}
     for kind, item in items:
         text = "".join(rewrite(item, classes, members, refs))
-        out[kind].append(re.sub(r"\)(\s*const)?\s*=\s*NULL\s*;", r")\1 = 0;", text))   # a pure virtual method
         if kind == "function":
             head = solid(TOKEN.findall(text))
             head = head[:head.index("{")]
             if "::" not in head:
                 out["prototype"].append(" ".join(head) + ";")
+                text = "".join(without_defaults(TOKEN.findall(text)))
+        out[kind].append(re.sub(r"\)(\s*const)?\s*=\s*NULL\s*;", r")\1 = 0;", text))   # a pure virtual method
     forward = [f"class {c};" for c in sorted(classes - TERMINAL_CLASSES)]
     return "\n".join(forward + [text for kind in out for text in out[kind]])
 
 
 if __name__ == "__main__":
-    print(translate(Path(sys.argv[1]), sys.argv[2]))
+    print(translate(Path(sys.argv[1]), sys.argv[2], "--dll" in sys.argv[3:]))
