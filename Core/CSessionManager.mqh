@@ -52,7 +52,7 @@ private:
     void show_start_warnings(CTMKR_JAVal* body);
     string text_at(CTMKR_JAVal* body, string tmkr_key) const;
     bool   refresh_can_succeed(int http_status, string tmkr_problem) const;
-    void   refresh_failed(int http_status, string tmkr_message);
+    void   refresh_failed(int http_status, string tmkr_message, string tmkr_body);
 
 public:
     CTMKR_SessionManager(string api_key, string robot_version_uuid, long magic_number, CTMKR_Context* context);
@@ -657,7 +657,7 @@ bool CTMKR_SessionManager::refresh_can_succeed(int http_status, string tmkr_prob
 //| When the server no longer takes the token, its grace time         |
 //| included, the connection is lost and the session ends.            |
 //+------------------------------------------------------------------+
-void CTMKR_SessionManager::refresh_failed(int http_status, string tmkr_message)
+void CTMKR_SessionManager::refresh_failed(int http_status, string tmkr_message, string tmkr_body)
 {
     if(m_failed_refreshes == 0)
     {
@@ -676,7 +676,8 @@ void CTMKR_SessionManager::refresh_failed(int http_status, string tmkr_message)
         m_context.connection_lost(m_refresh_trouble);
         return;
     }
-    Print("SDK Error: ", tmkr_message, ". It is tried again in ", TMKR_TOKEN_REFRESH_RETRY_SECONDS, " seconds.");
+    if(tmkr_body != "") tmkr_body = " Body: " + tmkr_body;
+    Print("SDK Error: ", tmkr_message, ". It is tried again in ", TMKR_TOKEN_REFRESH_RETRY_SECONDS, " seconds.", tmkr_body);
 }
 
 //+------------------------------------------------------------------+
@@ -703,7 +704,7 @@ bool CTMKR_SessionManager::refresh_token()
         // An allocation failure: never call through a NULL pointer (sdk-mql5-lib #20).
         if(payload != NULL) delete payload;
         if(token_val != NULL) delete token_val;
-        refresh_failed(-1, "Token refresh failed. Could not allocate the request payload");
+        refresh_failed(-1, "Token refresh failed. Could not allocate the request payload", "");
         return false;
     }
     token_val.set_string(current_token);
@@ -717,7 +718,7 @@ bool CTMKR_SessionManager::refresh_token()
     if(CheckPointer(response) == POINTER_INVALID)
     {
         // No response object at all (allocation failure) — never dereference it.
-        refresh_failed(-1, "Token refresh failed. No HTTP response");
+        refresh_failed(-1, "Token refresh failed. No HTTP response", "");
         return false;
     }
 
@@ -729,7 +730,8 @@ bool CTMKR_SessionManager::refresh_token()
     if(tmkr_reason == "") tmkr_reason = text_at(response.json_body, "title");
     if(tmkr_reason == "") tmkr_reason = text_at(response.json_body, "message");
     if(tmkr_reason == "") tmkr_reason = "no reason given";
-    string tmkr_message = "Token refresh failed. Code: " + (string)tmkr_status + ", Body: " + TmrRedactForLog(response.body);
+    string tmkr_body    = TmrRedactForLog(response.body);
+    string tmkr_message = "Token refresh failed. Code: " + (string)tmkr_status;
     if(tmkr_status == 200) tmkr_message = "Token refresh failed. Code: 200, no jwt in body";
     delete response;
 
@@ -749,11 +751,11 @@ bool CTMKR_SessionManager::refresh_token()
 
     if(refresh_can_succeed(tmkr_status, tmkr_problem))
     {
-        refresh_failed(tmkr_status, tmkr_message);
+        refresh_failed(tmkr_status, tmkr_message, tmkr_body);
         return false;
     }
 
-    Print("SDK Error: ", tmkr_message);
+    Print("SDK Error: ", tmkr_message, ", Body: ", tmkr_body);
     if(tmkr_problem != "") tmkr_reason = tmkr_reason + " [" + tmkr_problem + "]";
     m_context.terminate(TMKR_END_ERROR_SHUTDOWN, "The server refused to renew the session token (HTTP " +
                         (string)tmkr_status + "): " + TmrRedactForLog(tmkr_reason), TMKR_ERR_6002);

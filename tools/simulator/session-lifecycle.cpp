@@ -473,6 +473,9 @@ CASE(lost_connection_is_not_reported_as_server_termination)
     run(3600);
     expect(!program, "the robot is off the chart");
     expect_eq(std::to_string(told_to_stop), "0", "and was not told that the server asked for it");
+    expect(journal_says("no heartbeat has succeeded in 180 seconds (4 tries). The last try got no answer. "
+                        "The session token could not be renewed in 0 seconds (1 try). The last try got no answer."),
+           "the journal gives the real reason, and counts one try as one");
 }
 static void one_refresh_fails(const Reply &reply)
 {
@@ -484,8 +487,21 @@ static void one_refresh_fails(const Reply &reply)
     expect_eq(times("/robot/start"), "0", "the one it started");
     expect(terminal.alerts.empty(), "the customer sees no alert");
 }
-CASE(transient_refresh_failure_keeps_the_robot) { one_refresh_fails(Reply{503, ""}); }
-CASE(transient_refresh_failure_keeps_the_robot_json) { one_refresh_fails(Reply{503, "{\"message\":\"Service Unavailable\"}"}); }
+CASE(transient_refresh_failure_keeps_the_robot)
+{
+    one_refresh_fails(Reply{503, ""});
+    expect(std::count(terminal.journal.begin(), terminal.journal.end(),
+                      "SDK Error: Token refresh failed. Code: 503. It is tried again in 30 seconds.") == 1,
+           "the journal says what failed, and when it is tried again");
+}
+CASE(transient_refresh_failure_keeps_the_robot_json)
+{
+    one_refresh_fails(Reply{503, "{\"message\":\"Service Unavailable\"}"});
+    expect(std::count(terminal.journal.begin(), terminal.journal.end(),
+                      "SDK Error: Token refresh failed. Code: 503. It is tried again in 30 seconds. "
+                      "Body: {\"message\":\"Service Unavailable\"}") == 1,
+           "the journal says what failed, when it is tried again, and what the server answered");
+}
 CASE(transient_refresh_failure_keeps_the_robot_offline) { one_refresh_fails(Reply{0, "", NO_CONNECTION}); }
 CASE(a_refresh_whose_answer_is_lost_keeps_the_robot) { one_refresh_fails(Reply{0, "", REPLY_LOST}); }
 CASE(a_refresh_is_tried_again_after_every_fault_that_passes)
@@ -496,9 +512,12 @@ CASE(a_refresh_is_tried_again_after_every_fault_that_passes)
     server.next("/robot/refresh", Reply{408, ""});
     server.next("/robot/refresh", Reply{502, "<html>Bad Gateway</html>"});
     server.next("/robot/refresh", Reply{200, "{}"});
+    server.next("/robot/refresh", Reply{200, R"({"jwt":"half-a-tok)"});
     run(300);
-    expect_eq(codes("/robot/refresh"), "429,408,502,200,200", "too many requests, a request that took too long, no server, half an answer");
-    expect_eq(times("/robot/refresh"), "240,270,300,330,360", "a try every 30 seconds, until one brings a new token");
+    expect_eq(codes("/robot/refresh"), "429,408,502,200,200,200",
+              "too many requests, a request that took too long, no server, an empty answer, half an answer");
+    expect_eq(times("/robot/refresh"), "240,270,300,330,360,390", "a try every 30 seconds, until one brings a new token");
+    expect(!journal_says("half-a-tok"), "no part of a token is in the journal");
     expect(program != nullptr && server.active, "the robot is still on the chart, in its session");
     expect(terminal.alerts.empty(), "the customer sees no alert");
 }

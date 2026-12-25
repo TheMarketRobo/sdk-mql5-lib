@@ -208,7 +208,8 @@ string GetCodeForHTTPStatus(int http_code)
 //+------------------------------------------------------------------+
 string TMKRTriedText(uint tmkr_seconds, uint tmkr_tries, int http_code)
 {
-    string tmkr_text = "in " + IntegerToString(tmkr_seconds) + " seconds (" + IntegerToString(tmkr_tries) + " tries). ";
+    string tmkr_text = "in " + IntegerToString(tmkr_seconds) + " seconds (" + IntegerToString(tmkr_tries) +
+                       (tmkr_tries == 1 ? " try). " : " tries). ");
     if(http_code > 0) return tmkr_text + "The last answer was HTTP " + IntegerToString(http_code) + ".";
     return tmkr_text + "The last try got no answer.";
 }
