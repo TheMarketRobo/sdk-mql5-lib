@@ -686,6 +686,23 @@ CASE(a_start_with_an_invalid_configuration_ends_its_session)
     expect_eq(said("/robot/end", "final_stats.shutdown_reason"), "\"Initial configuration from the server failed validation\"", "with the reason");
     expect(terminal.alerts.size() == 1, "the customer is told once");
 }
+// GetTickCount() starts again at 0 when a computer has been on for 49.7 days. The times stay the same.
+static void counter_starts_again_after(int seconds) { terminal.ticks = 4294967296UL - 1000UL * seconds; }
+CASE(the_tick_counter_starts_again_while_heartbeats_fail)
+{
+    counter_starts_again_after(150);
+    the_documented_time_without_a_heartbeat_ends_the_robot();
+}
+CASE(the_tick_counter_starts_again_while_a_token_cannot_be_renewed)
+{
+    counter_starts_again_after(400);
+    a_token_that_cannot_be_renewed_ends_the_robot();
+}
+CASE(the_tick_counter_starts_again_while_a_start_waits)
+{
+    counter_starts_again_after(150);
+    refused_start_is_waited_out();
+}
 
 int main(int n, char **names)
 {
