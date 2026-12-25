@@ -196,6 +196,7 @@ protected:
     bool            m_pending_removal;        // Deferred removal flag (set during init, executed on first tick/timer)
     bool            m_killed;                 // Indicator functionally dead (security: all output cleared, calc blocked)
     bool            m_leaving;                // It is being taken off the chart, and the customer was told why
+    bool            m_told_to_stop;           // Its own handler was told that the server asks for the session's end
     int             m_indicator_buffer_count; // Number of indicator buffers (for kill_indicator draw clearing)
     bool            m_in_tester_mode;         // True when running in MT4/MT5 Strategy Tester — SDK is offline
     ENUM_TMKR_START_REFUSAL m_start_refusal;  // Why on_init() could not start a session
@@ -292,6 +293,7 @@ protected:
     void   kill_indicator();
     void   leave_chart();
     void   tell_start_refusal(bool tmkr_waits);
+    void   follow_end();
     void handle_termination_event();
     void handle_termination_requested_event();
     
@@ -314,6 +316,7 @@ CTMKR_RobotBase::CTMKR_RobotBase(string robot_version_uuid, ITMKR_RobotConfig* r
     m_pending_removal = false;
     m_killed = false;
     m_leaving = false;
+    m_told_to_stop = false;
     m_indicator_buffer_count = 0;
     m_in_tester_mode = false;
     m_start_refusal = TMKR_START_NOT_ATTEMPTED;
@@ -338,6 +341,7 @@ CTMKR_RobotBase::CTMKR_RobotBase(string robot_version_uuid)
     m_pending_removal = false;
     m_killed = false;
     m_leaving = false;
+    m_told_to_stop = false;
     m_indicator_buffer_count = 0;
     m_in_tester_mode = false;
     m_start_refusal = TMKR_START_NOT_ATTEMPTED;
@@ -853,7 +857,7 @@ void CTMKR_RobotBase::on_timer()
     if(m_in_tester_mode) return;
 
     // Security: indicator was killed — no processing allowed
-    if(m_killed) return;
+    if(m_killed || m_leaving) return;
 
     // Deferred removal check — remove indicator if init failed
     if(is_indicator_mode() && check_pending_removal())
@@ -880,7 +884,8 @@ void CTMKR_RobotBase::on_timer()
         return;
     }
 
-    m_sdk_context.on_timer();
+    if(m_sdk_context.is_ending()) follow_end();
+    else m_sdk_context.on_timer();
 }
 
 //+------------------------------------------------------------------+
@@ -907,12 +912,10 @@ void CTMKR_RobotBase::on_chart_event(const int tmkr_id, const long &lparam, cons
         // The end of a session. The event only calls: every SDK product on the chart gets it, and its
         // text can arrive cut. Whether this session ends, and why, is in the context.
         case TMKR_EVENT_TERMINATION_REQUESTED:
-            if(tmkr_ending && m_sdk_context.get_end_code() == TMKR_ERR_6001) handle_termination_requested_event();
-            break;
         case TMKR_EVENT_TERMINATION_START:
         case TMKR_EVENT_TERMINATION_END:
             if(tmkr_ending)
-                handle_termination_event();
+                follow_end();
             else if(SDKShouldLogWarning())
                 Print("SDK Warning: Ignoring the end of another session on this chart.");
             break;
@@ -1025,7 +1028,25 @@ void CTMKR_RobotBase::print_sdk_configuration() const
 }
 
 //+------------------------------------------------------------------+
-//| The session ends: tell the customer why, once, and leave          |
+//| The session has ended: one step on the way off the chart. When    |
+//| the server asked for it, the product's own handler comes first.   |
+//| Every event of an end makes a step, and so does the timer: an     |
+//| event is lost when the chart's queue is full, or when the product |
+//| does not pass it on from its OnChartEvent().                      |
+//+------------------------------------------------------------------+
+void CTMKR_RobotBase::follow_end()
+{
+    if(m_sdk_context.get_end_code() != TMKR_ERR_6001 || m_told_to_stop)
+    {
+        handle_termination_event();
+        return;
+    }
+    m_told_to_stop = true;
+    handle_termination_requested_event();
+}
+
+//+------------------------------------------------------------------+
+//| Tell the customer why the session has ended, once, and leave      |
 //+------------------------------------------------------------------+
 void CTMKR_RobotBase::handle_termination_event()
 {
@@ -1050,9 +1071,8 @@ void CTMKR_RobotBase::handle_termination_event()
 }
 
 //+------------------------------------------------------------------+
-//| The server asked the session to stop: the product's own handler   |
-//| runs first. One that does not leave the chart is taken off it by  |
-//| the next event, in handle_termination_event().                    |
+//| The server asked for the end: tell the product's own handler. One |
+//| that does not leave the chart is taken off it by the next step.   |
 //+------------------------------------------------------------------+
 void CTMKR_RobotBase::handle_termination_requested_event()
 {

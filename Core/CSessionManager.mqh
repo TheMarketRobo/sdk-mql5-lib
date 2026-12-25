@@ -42,7 +42,7 @@ private:
     bool   m_start_demo_only;         // context carried allowed_trade_modes (demo-only licence)
 
     // A row of token refreshes that brought no new token
-    int    m_failed_refreshes;        // how many so far; 0 since the last new token
+    uint   m_failed_refreshes;        // how many so far; 0 since the last new token
     uint   m_refresh_failing_since;   // GetTickCount() at the first of them
     int    m_refresh_seconds_allowed; // how long from then on the server still takes the token
     string m_refresh_trouble;         // the same in words, for the reason a session ends; "" when 0

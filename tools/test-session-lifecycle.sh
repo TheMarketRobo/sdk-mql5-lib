@@ -15,7 +15,8 @@
 #     refused ends the session, with the server's reason in the journal;
 #   - a config change is applied once, and the next heartbeat says what became of it;
 #   - a termination the server asks for ends the session once and takes the robot off the chart, and so
-#     does an end the robot asks for itself; the end of another product on the chart does nothing;
+#     does an end the robot asks for itself, also when the event that says so is lost; the end of
+#     another product on the chart does nothing;
 #   - a clean end closes the session at the server and leaves no timer and no file behind;
 #   - an indicator the terminal loads again goes on in the session it had;
 #   - a connection that comes back within the documented time finds the session going on, and one that

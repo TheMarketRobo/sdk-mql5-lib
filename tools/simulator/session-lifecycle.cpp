@@ -405,6 +405,21 @@ static void stops_itself(const char *why)
 }
 CASE(a_robot_that_ends_its_session_leaves_the_chart) { stops_itself("Daily loss limit reached"); }
 CASE(a_robot_that_ends_its_session_leaves_the_chart_whatever_it_says) { stops_itself("Daily loss limit \"5%\" reached"); }
+class HearsNothing : public ClosesItsTrades   // its OnChartEvent() does not pass the SDK's events on
+{
+public:
+    void on_chart_event(const int, const long &, const double &, const string &) override {}
+};
+CASE(a_robot_whose_session_ended_leaves_the_chart_without_an_event_too)
+{
+    attach<HearsNothing>();
+    run(30);
+    server.termination = "The licence has ended.";
+    run(60);
+    expect(!program && !server.active, "the robot is off the chart, and its session is closed");
+    expect_eq(std::to_string(told_to_stop), "1", "it was told once that the server asked for it");
+    expect(terminal.alerts.size() == 1, "the customer is told once");
+}
 CASE(lost_connection_is_not_reported_as_server_termination)
 {
     attach<ClosesItsTrades>();
