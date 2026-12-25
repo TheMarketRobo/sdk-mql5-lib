@@ -36,6 +36,14 @@ class CTMKR_Context : public CObject
 private:
     CTMKR_Options* m_options;
 
+    // The end of the session, from the moment it is asked for. The first reason stays, and nothing but
+    // /robot/end is sent after it. The program reads here what to tell the customer: the text of a chart
+    // event can be cut, and every program on the chart gets it.
+    bool                 m_ending;
+    ENUM_TMKR_END_REASON m_end_kind;
+    string               m_end_reason;   // in words: the server's, the program's or the SDK's
+    string               m_end_code;     // the TMKR-#### the customer is told; "" when the program ended it itself
+
 public:
     CTMKR_SessionManager*       session_manager;
     CTMKR_HeartbeatManager*     heartbeat_manager;
@@ -59,8 +67,12 @@ public:
     bool check_kill_file() const;
     void clear_kill_file();
     void on_timer();
-    void terminate(ENUM_TMKR_END_REASON tmkr_reason, string tmkr_detail);
+    void terminate(ENUM_TMKR_END_REASON tmkr_reason, string tmkr_detail, string tmkr_code = "");
     void terminate(string tmkr_reason);   // SDK <= 1.4.4's form, kept for vendor code
+    void connection_lost(string tmkr_tried);
+    bool   is_ending() const;
+    string get_end_reason() const;
+    string get_end_code() const;
     
     void set_token_refresh_threshold_seconds(int seconds);
     int  get_token_refresh_threshold_seconds() const;
@@ -86,7 +98,6 @@ public:
 private:
     string get_state_filename() const;
     string get_kill_filename() const;
-    int   m_consecutive_heartbeat_failures;
 };
 
 //+------------------------------------------------------------------+
@@ -96,6 +107,10 @@ CTMKR_Context::CTMKR_Context(string api_key, string robot_version_uuid, long mag
                          ENUM_TMKR_PRODUCT_TYPE product_type)
 {
     m_options             = NULL;
+    m_ending              = false;
+    m_end_kind            = TMKR_END_NORMAL_SHUTDOWN;
+    m_end_reason          = "";
+    m_end_code            = "";
     session_manager       = NULL;
     heartbeat_manager     = NULL;
     token_manager         = NULL;
@@ -104,8 +119,6 @@ CTMKR_Context::CTMKR_Context(string api_key, string robot_version_uuid, long mag
     http_service          = NULL;
     data_collector        = NULL;
     robot_config          = NULL;
-
-    m_consecutive_heartbeat_failures = 0;
 
     if(SDKShouldLogInfo()) Print("SDK Info: TheMarketRobo SDK v", TMKR_SDK_VERSION);
     if(SDKShouldLogInfo()) Print("SDK Info: API Base URL = ", TMKR_API_BASE_URL);
@@ -363,6 +376,9 @@ void CTMKR_Context::on_timer()
         return;
     }
 
+    // It is still active when its end did not reach the server: that is sent again in on_deinit().
+    if(m_ending) return;
+
     // A session started before the terminal's first quote gets its server start time at that quote.
     session_manager.settle_start_time();
 
@@ -371,6 +387,7 @@ void CTMKR_Context::on_timer()
     {
         if(SDKShouldLogDebug()) Print("SDK Debug: Token refresh required, refreshing...");
         session_manager.refresh_token();
+        if(m_ending) return;   // the server will not renew it
     }
     
     // Check heartbeat manager validity
@@ -407,35 +424,19 @@ void CTMKR_Context::on_timer()
     // Send heartbeat
     string payload_str = payload.to_string();
     if(SDKShouldLogDebug()) Print("SDK Debug: Sending heartbeat request...");
+    heartbeat_manager.note_try();
     CTMKR_HttpResponse* response = http_service.post("/robot/heartbeat", token_manager.get_token(), payload_str);
 
     if(CheckPointer(response) == POINTER_INVALID)
     {
         Print("SDK Error: Heartbeat request failed - NULL response");
-        bool tmkr_had_trades = heartbeat_manager.pause_trade_report();
-        m_consecutive_heartbeat_failures++;
-        if(!tmkr_had_trades && m_consecutive_heartbeat_failures >= m_options.get_max_heartbeat_failure_intervals())
-        {
-            TMKRErrorCoded(TMKR_ERR_4002,
-                  "Connection lost — " + IntegerToString(m_consecutive_heartbeat_failures) +
-                  " consecutive heartbeat failures (max " +
-                  IntegerToString(m_options.get_max_heartbeat_failure_intervals()) +
-                  "). Removing product from chart.");
-            string tmkr_reason = "Connection lost: maximum heartbeat failure intervals (" +
-                            IntegerToString(m_options.get_max_heartbeat_failure_intervals()) + ") exceeded.";
-            terminate(TMKR_END_ERROR_SHUTDOWN, tmkr_reason);
-            CTMKR_JAVal event_json(TMKR_JA_OBJECT);
-            CTMKR_JAVal* reason_val = new CTMKR_JAVal();
-            reason_val.set_string(tmkr_reason);
-            event_json.Add("reason", reason_val);
-            Fire_Termination_Requested_Event(0, event_json.to_string());
-        }
+        heartbeat_manager.pause_trade_report();
+        heartbeat_manager.process_failure(-1, false);
         return;
     }
     
     if(response.code == 200)
     {
-        m_consecutive_heartbeat_failures = 0;
         if(SDKShouldLogInfo()) Print("SDK Info: Heartbeat sent successfully (HTTP 200)");
         // process_heartbeat_response() takes a reference, and json_body is NULL when the body did not
         // parse: binding it stopped the program with "invalid pointer access" (sdk-mql5-lib #26, the
@@ -456,11 +457,13 @@ void CTMKR_Context::on_timer()
     {
         // Sequence error - sync with server and retry
         TMKRWarnCoded(TMKR_ERR_4001, "Heartbeat sequence mismatch (HTTP 409) — syncing with server.");
+        bool tmkr_corrected = false;
         if(CheckPointer(response.json_body) != POINTER_INVALID)
         {
-            if(heartbeat_manager.handle_sequence_error(response.json_body))
+            tmkr_corrected = heartbeat_manager.handle_sequence_error(response.json_body);
+            if(tmkr_corrected)
             {
-                if(SDKShouldLogInfo()) Print("SDK Info: Sequence synced successfully, will retry next interval");
+                if(SDKShouldLogInfo()) Print("SDK Info: Sequence synced successfully, the heartbeat is sent again");
             }
             else
             {
@@ -473,43 +476,18 @@ void CTMKR_Context::on_timer()
         {
             if(SDKShouldLogWarning()) Print("SDK Warning: No JSON body in 409 response; the waiting heartbeat is sent again");
         }
+        heartbeat_manager.process_failure(response.code, tmkr_corrected);
     }
     else
     {
-        TMKRErrorCoded(GetCodeForHTTPStatus(response.code),
-                       "Heartbeat failed with HTTP code " + (string)response.code + ".");
         Print("SDK Error: Response body: ", TmrRedactForLog(response.body));
-        
-        // A heartbeat with trades never ends the session: the next one, without them, decides.
-        bool tmkr_had_trades = heartbeat_manager.pause_trade_report();
-        m_consecutive_heartbeat_failures++;
-        if(!tmkr_had_trades && m_consecutive_heartbeat_failures >= m_options.get_max_heartbeat_failure_intervals())
-        {
-            TMKRErrorCoded(TMKR_ERR_4002,
-                  "Connection lost — " + IntegerToString(m_consecutive_heartbeat_failures) +
-                  " consecutive heartbeat failures (max " +
-                  IntegerToString(m_options.get_max_heartbeat_failure_intervals()) +
-                  "). Removing product from chart.");
-            string tmkr_reason = "Connection lost: maximum heartbeat failure intervals (" +
-                            IntegerToString(m_options.get_max_heartbeat_failure_intervals()) + ") exceeded.";
-            terminate(TMKR_END_ERROR_SHUTDOWN, tmkr_reason);
-            CTMKR_JAVal event_json(TMKR_JA_OBJECT);
-            CTMKR_JAVal* reason_val = new CTMKR_JAVal();
-            reason_val.set_string(tmkr_reason);
-            event_json.Add("reason", reason_val);
-            Fire_Termination_Requested_Event(0, event_json.to_string());
-            delete response;
-            return;
-        }
-        
-        // A transient error (5xx, network) keeps the waiting heartbeat, as every other failure
-        // does: it is sent again with the change results it carries (sdk-mql5-lib #38).
-        if(response.code >= 500 || response.code == 0)
-        {
-            if(SDKShouldLogInfo()) Print("SDK Info: Transient error, will retry heartbeat (failure count: ", m_consecutive_heartbeat_failures, "/", m_options.get_max_heartbeat_failure_intervals(), ")");
-        }
+
+        // Every failure keeps the waiting heartbeat: it is sent again with the change results it
+        // carries (sdk-mql5-lib #38), but without its trades.
+        heartbeat_manager.pause_trade_report();
+        heartbeat_manager.process_failure(response.code, false);
     }
-    
+
     delete response;
 }
 
@@ -517,16 +495,26 @@ void CTMKR_Context::on_timer()
 //| Terminate session: POST /robot/end with why it ended and the      |
 //| session's final stats, counted from its own closed deals.         |
 //| tmkr_detail (a deinit code, the server's words) is kept in        |
-//| final_stats.shutdown_reason.                                      |
+//| final_stats.shutdown_reason. An end that did not reach the server |
+//| is sent again when the program is taken off the chart, with the   |
+//| reason it had. tmkr_code is the TMKR-#### the customer is told,   |
+//| for an end that the program did not ask for.                      |
 //+------------------------------------------------------------------+
-void CTMKR_Context::terminate(ENUM_TMKR_END_REASON tmkr_reason, string tmkr_detail)
+void CTMKR_Context::terminate(ENUM_TMKR_END_REASON tmkr_reason, string tmkr_detail, string tmkr_code)
 {
     if(CheckPointer(session_manager) != POINTER_INVALID && session_manager.is_session_active())
     {
+        if(!m_ending)
+        {
+            m_ending     = true;
+            m_end_kind   = tmkr_reason;
+            m_end_reason = tmkr_detail;
+            m_end_code   = tmkr_code;
+        }
         CTMKR_FinalStats* stats = new CTMKR_FinalStats();
         if(CheckPointer(stats) != POINTER_INVALID)
         {
-            stats.set_shutdown_reason(tmkr_detail);
+            stats.set_shutdown_reason(m_end_reason);
             if(CheckPointer(data_collector) != POINTER_INVALID)
             {
                 long tmkr_magic = 0;   // an indicator places no trades
@@ -535,7 +523,7 @@ void CTMKR_Context::terminate(ENUM_TMKR_END_REASON tmkr_reason, string tmkr_deta
                 data_collector.collect_session_stats(stats, tmkr_magic, session_manager.get_session_started_at());
             }
         }
-        session_manager.end_session(tmkr_reason, stats);
+        session_manager.end_session(m_end_kind, stats);
         if(CheckPointer(stats) == POINTER_DYNAMIC) delete stats;
     }
 }
@@ -548,6 +536,22 @@ void CTMKR_Context::terminate(string tmkr_reason)
 {
     terminate(TMKR_END_NORMAL_SHUTDOWN, tmkr_reason);
 }
+
+//+------------------------------------------------------------------+
+//| The connection is lost, and the session ends. tmkr_tried is what  |
+//| was tried, for how long, and what the last answer was.            |
+//+------------------------------------------------------------------+
+void CTMKR_Context::connection_lost(string tmkr_tried)
+{
+    terminate(TMKR_END_ERROR_SHUTDOWN, "Connection lost: " + tmkr_tried, TMKR_ERR_4002);
+}
+
+//+------------------------------------------------------------------+
+//| Why the session ends, once its end was asked for                  |
+//+------------------------------------------------------------------+
+bool   CTMKR_Context::is_ending() const      { return m_ending; }
+string CTMKR_Context::get_end_reason() const { return m_end_reason; }
+string CTMKR_Context::get_end_code() const   { return m_end_code; }
 
 //+------------------------------------------------------------------+
 //| Token refresh threshold                                           |

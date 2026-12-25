@@ -11,6 +11,8 @@
 #ifndef CSDK_EVENTS_MQH
 #define CSDK_EVENTS_MQH
 
+#include "../Services/Json.mqh"
+
 //+------------------------------------------------------------------+
 //| SDK Event Constants                                              |
 //+------------------------------------------------------------------+
@@ -20,6 +22,17 @@
 #define TMKR_EVENT_TERMINATION_END         (CHARTEVENT_CUSTOM + 1003)
 #define TMKR_EVENT_TOKEN_REFRESH           (CHARTEVENT_CUSTOM + 1004)
 #define TMKR_EVENT_TERMINATION_REQUESTED   (CHARTEVENT_CUSTOM + 1005)  // Server requested termination
+
+//+------------------------------------------------------------------+
+//| A text as the event's JSON holds it, in its quotes. It can be the |
+//| server's or the vendor's, with any character in it.               |
+//+------------------------------------------------------------------+
+string TMKREventText(string tmkr_text)
+{
+    CTMKR_JAVal tmkr_value;
+    tmkr_value.set_string(tmkr_text);
+    return tmkr_value.to_string();
+}
 
 //+------------------------------------------------------------------+
 //| Event Data Structures                                            |
@@ -40,8 +53,8 @@ struct STMKR_ConfigChangeEvent
      */
     string to_json()
     {
-        return StringFormat("{\"type\":\"config_change\",\"field\":\"%s\",\"old_value\":\"%s\",\"new_value\":\"%s\"}",
-                          field_name, old_value, new_value);
+        return StringFormat("{\"type\":\"config_change\",\"field\":%s,\"old_value\":%s,\"new_value\":%s}",
+                          TMKREventText(field_name), TMKREventText(old_value), TMKREventText(new_value));
     }
 };
 
@@ -59,8 +72,8 @@ struct STMKR_SymbolChangeEvent
      */
     string to_json()
     {
-        return StringFormat("{\"type\":\"symbol_change\",\"symbol\":\"%s\",\"active_to_trade\":%s}",
-                          symbol, active_to_trade ? "true" : "false");
+        return StringFormat("{\"type\":\"symbol_change\",\"symbol\":%s,\"active_to_trade\":%s}",
+                          TMKREventText(symbol), active_to_trade ? "true" : "false");
     }
 };
 
@@ -80,8 +93,8 @@ struct STMKR_TerminationEvent
      */
     string to_json()
     {
-        return StringFormat("{\"type\":\"termination\",\"reason\":\"%s\",\"success\":%s,\"message\":\"%s\",\"session_id\":%s}",
-                          reason, success ? "true" : "false", message,
+        return StringFormat("{\"type\":\"termination\",\"reason\":%s,\"success\":%s,\"message\":%s,\"session_id\":%s}",
+                          TMKREventText(reason), success ? "true" : "false", TMKREventText(message),
                           IntegerToString(session_id));
     }
 };
@@ -100,8 +113,8 @@ struct STMKR_TokenRefreshEvent
      */
     string to_json()
     {
-        return StringFormat("{\"type\":\"token_refresh\",\"success\":%s,\"message\":\"%s\"}",
-                          success ? "true" : "false", message);
+        return StringFormat("{\"type\":\"token_refresh\",\"success\":%s,\"message\":%s}",
+                          success ? "true" : "false", TMKREventText(message));
     }
 };
 
@@ -147,6 +160,7 @@ void Fire_Termination_Start_Event(long chart_id, const STMKR_TerminationEvent &e
     temp_event.reason = event_data.reason;
     temp_event.success = event_data.success;
     temp_event.message = event_data.message;
+    temp_event.session_id = event_data.session_id;
     EventChartCustom(chart_id, TMKR_EVENT_TERMINATION_START - CHARTEVENT_CUSTOM, 0, 0, temp_event.to_json());
 }
 
@@ -161,6 +175,7 @@ void Fire_Termination_End_Event(long chart_id, const STMKR_TerminationEvent &eve
     temp_event.reason = event_data.reason;
     temp_event.success = event_data.success;
     temp_event.message = event_data.message;
+    temp_event.session_id = event_data.session_id;
     EventChartCustom(chart_id, TMKR_EVENT_TERMINATION_END - CHARTEVENT_CUSTOM, 0, 0, temp_event.to_json());
 }
 

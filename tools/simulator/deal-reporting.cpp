@@ -51,7 +51,7 @@ public:
 };
 static void beat(Robot &robot, long seconds = 61)   // the clocks move, the timer fires, the chart delivers its events
 {
-    terminal.server_time += seconds; terminal.local_time += seconds;
+    terminal.server_time += seconds; terminal.local_time += seconds; terminal.ticks += (ulong)seconds * 1000;
     robot.on_timer();
     for(; !terminal.events.empty(); terminal.events.pop_front())
     {
@@ -519,8 +519,9 @@ static void a_failed_beat()
         beat(strict);
         expect(sent() == "" && last_body("/robot/end").empty(), "not when the beat carried trades");
         beat(strict);
-        expect(fields() == PLAIN && !last_body("/robot/end").empty() && strict.terminations == 1,
+        expect(fields() == PLAIN && !last_body("/robot/end").empty() && terminal.removed == 1,
                "but when the one without them fails too");
+        expect(strict.terminations == 0, "which is not the server asking for it");
     }
     begin("no memory for the answer", on());
     Robot full;

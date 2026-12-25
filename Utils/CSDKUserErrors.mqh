@@ -89,6 +89,14 @@ void TMKRUserErrorCodedWithDetails(string code, string short_msg, string technic
     Print("[" + code + "] SDK Technical Detail: ", technical_detail);
 }
 
+// Shown to the user (Alert) AND logged, like the errors above, but it is none: it has no code.
+void TMKRUserNotice(string short_msg)
+{
+    string line = TMKR_USER_PREFIX + short_msg;
+    Alert(line);
+    Print(line);
+}
+
 // Warning to the Experts log (code-first). Respects the configured log level.
 void TMKRWarnCoded(string code, string msg)
 {
@@ -192,6 +200,17 @@ string GetCodeForHTTPStatus(int http_code)
     if(http_code == 429)                  return TMKR_ERR_3050;  // rate limited
     if(http_code >= 500)                  return TMKR_ERR_9001;  // server error
     return TMKR_ERR_9001;
+}
+
+//+------------------------------------------------------------------+
+//| How long something the SDK repeats has failed, for the journal:   |
+//| "in 180 seconds (4 tries). The last answer was HTTP 503."         |
+//+------------------------------------------------------------------+
+string TMKRTriedText(uint tmkr_seconds, uint tmkr_tries, int http_code)
+{
+    string tmkr_text = "in " + IntegerToString(tmkr_seconds) + " seconds (" + IntegerToString(tmkr_tries) + " tries). ";
+    if(http_code > 0) return tmkr_text + "The last answer was HTTP " + IntegerToString(http_code) + ".";
+    return tmkr_text + "The last try got no answer.";
 }
 
 //+------------------------------------------------------------------+

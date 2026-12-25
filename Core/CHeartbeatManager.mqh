@@ -10,6 +10,7 @@
 #include <Object.mqh>
 #include "../Services/Json.mqh"
 #include "../Utils/CSDKLogger.mqh"
+#include "../Utils/CSDKUserErrors.mqh"
 #include "../Models/CFinalStats.mqh"
 
 class CTMKR_Context;
@@ -34,6 +35,13 @@ class CTMKR_Context;
  * most TMKR_MAX_DEALS_PER_HEARTBEAT, so one that is not acknowledged by its ticket goes out again.
  * Apart from the two arrays a robot sends exactly what it sends with the report off, also when
  * heartbeats fail: see pause_trade_report().
+ *
+ * ## A heartbeat that fails
+ * Every try counts for the pace, whatever becomes of it: the next one goes out one interval later.
+ * The one exception: a heartbeat that is refused for its sequence number (HTTP 409) goes out again at
+ * once with the number the server expects, once in a row. Only an HTTP 200 is a success. When none has
+ * come for the allowed number of intervals, counted from the first try that failed, the connection is
+ * lost and the session ends: see process_failure().
  */
 class CTMKR_HeartbeatManager : public CObject
 {
@@ -42,7 +50,11 @@ private:
     uint m_sequence;
     uint m_heartbeat_interval_seconds;
     uint m_max_heartbeat_interval;
-    datetime m_last_heartbeat_time;
+    datetime m_last_heartbeat_time;   // when the last try was made; 0: the next one is due at once
+    uint m_last_try;                  // the same moment in GetTickCount(), a clock that nobody sets
+    uint m_failed_tries;              // tries in a row without a success
+    uint m_failing_since;             // GetTickCount() at the first of them
+    bool m_corrected;                 // the last of them got the sequence number the server expects
     CTMKR_Context* m_context;
     CTMKR_JAVal* m_pending_heartbeat_data;
     bool m_waiting_for_confirmation;
@@ -64,6 +76,8 @@ public:
     void request_immediate_heartbeat();
     void set_interval(uint interval);
     bool is_time_to_send();
+    void note_try();
+    void process_failure(int tmkr_http_code, bool tmkr_corrected);
     CTMKR_JAVal* build_heartbeat_payload();
     void process_heartbeat_response(const CTMKR_JAVal &response);
     void read_telemetry(const CTMKR_JAVal &tmkr_answer);
@@ -84,6 +98,10 @@ CTMKR_HeartbeatManager::CTMKR_HeartbeatManager(CTMKR_Context* context)
     m_heartbeat_interval_seconds = 60;
     m_max_heartbeat_interval = 300;
     m_last_heartbeat_time = 0;
+    m_last_try = 0;
+    m_failed_tries = 0;
+    m_failing_since = 0;
+    m_corrected = false;
     m_context = context;
     m_pending_heartbeat_data = NULL;
     m_waiting_for_confirmation = false;
@@ -160,6 +178,63 @@ bool CTMKR_HeartbeatManager::is_time_to_send()
     }
     
     return should_send;
+}
+
+//+------------------------------------------------------------------+
+//| A heartbeat goes out now. Whatever becomes of it, the next one is |
+//| due one interval later.                                           |
+//+------------------------------------------------------------------+
+void CTMKR_HeartbeatManager::note_try()
+{
+    m_last_heartbeat_time = TimeLocal();
+    m_last_try = GetTickCount();
+}
+
+//+------------------------------------------------------------------+
+//| It got no answer (code -1), or one that is not a success. Once    |
+//| none has succeeded for the allowed time the connection is lost,   |
+//| and the session ends. One failure alone never ends it, so a       |
+//| server that refuses the trades in a heartbeat cannot cost the     |
+//| robot its session: the next one goes without them.                |
+//+------------------------------------------------------------------+
+void CTMKR_HeartbeatManager::process_failure(int tmkr_http_code, bool tmkr_corrected)
+{
+    if(m_failed_tries == 0) m_failing_since = m_last_try;
+    m_failed_tries++;
+
+    bool tmkr_again_now = tmkr_corrected && !m_corrected;
+    m_corrected = tmkr_corrected;
+    if(tmkr_again_now)
+    {
+        request_immediate_heartbeat();
+        return;
+    }
+
+    // GetTickCount() starts again after 49.7 days: the difference holds.
+    uint tmkr_failing = (GetTickCount() - m_failing_since) / 1000;
+    uint tmkr_intervals = (uint)m_context.get_max_heartbeat_failure_intervals();
+    ulong tmkr_allowed = (ulong)tmkr_intervals * m_heartbeat_interval_seconds;
+
+    // The timer fires once a second, so the last try can come a second early. The tries count too:
+    // a computer that slept between two of them has not had that time to find its connection again.
+    if(m_failed_tries > tmkr_intervals && (ulong)tmkr_failing + 1 >= tmkr_allowed)
+    {
+        // The server refuses a heartbeat whose token has run out: what kept the token from being renewed is
+        // the reason then.
+        string tmkr_tried = "no heartbeat has succeeded " + TMKRTriedText(tmkr_failing, m_failed_tries, tmkr_http_code);
+        string tmkr_trouble = m_context.session_manager.get_refresh_trouble();
+        if(tmkr_trouble != "") tmkr_tried += " " + tmkr_trouble;
+        m_context.connection_lost(tmkr_tried);
+        return;
+    }
+
+    string tmkr_code = GetCodeForHTTPStatus(tmkr_http_code);
+    if(tmkr_http_code == 403) tmkr_code = TMKR_ERR_2004;        // the session's token, not the licence key
+    else if(tmkr_http_code == 409) tmkr_code = TMKR_ERR_4001;   // the sequence number
+    TMKRErrorCoded(tmkr_code, "Heartbeat failed with HTTP code " + IntegerToString(tmkr_http_code) +
+                   ". The next try is " + IntegerToString(m_heartbeat_interval_seconds) +
+                   " seconds after this one. The product leaves the chart after " + IntegerToString((long)tmkr_allowed) +
+                   " seconds without a success (" + IntegerToString(tmkr_failing) + " so far).");
 }
 
 //+------------------------------------------------------------------+
@@ -284,6 +359,8 @@ void CTMKR_HeartbeatManager::process_heartbeat_response(const CTMKR_JAVal &respo
         Print("SDK Debug: HeartbeatManager - Processing heartbeat response");
     
     m_sequence++;
+    m_failed_tries = 0;
+    m_corrected = false;
     // Use TimeLocal() to match is_time_to_send() - this ensures consistent timing
     // even when the market is closed and TimeCurrent() doesn't advance
     m_last_heartbeat_time = TimeLocal();
@@ -342,7 +419,7 @@ void CTMKR_HeartbeatManager::process_heartbeat_response(const CTMKR_JAVal &respo
             // user_request and the server's words are the detail.
             if(SDKShouldLogInfo())
                 Print("SDK Info: Initiating session termination...");
-            m_context.terminate(TMKR_END_USER_REQUEST, tmkr_reason);
+            m_context.terminate(TMKR_END_USER_REQUEST, tmkr_reason, TMKR_ERR_6001);
             
             return; // Don't process other fields if terminating
         }

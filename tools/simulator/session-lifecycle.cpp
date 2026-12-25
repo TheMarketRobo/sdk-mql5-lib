@@ -84,14 +84,15 @@ static int attached(int result)   // OnInit() has returned
     if(result == INIT_SUCCEEDED) handled(); else detach(REASON_INITFAILED);
     return result;
 }
-static int attach_robot()
+template <class R> static int attach()   // a robot of this class
 {
     terminal.indicator = false;
     terminal.removed = 0;
     server.config = "{\"max_trades\":3}";
-    program = std::make_shared<Robot>();
+    program = std::make_shared<R>();
     return attached(program->on_init(KEY, MAGIC));
 }
+static int attach_robot() { return attach<Robot>(); }
 static int attach_indicator()
 {
     terminal.indicator = true;
@@ -142,6 +143,12 @@ static std::string heartbeats_taken()   // the numbers the server took, each onc
 static std::string said(const Request &r, const std::string &place) { return at(read_json(r.body), place); }
 static std::string said(const std::string &path, const std::string &place)   // by every call of an endpoint
 { return each(path, [&](const Request &r) { return said(r, place); }); }
+
+static bool journal_says(const std::string &text)
+{
+    return std::any_of(terminal.journal.begin(), terminal.journal.end(),
+                       [&](const std::string &line) { return line.find(text) != std::string::npos; });
+}
 
 static std::string without_tokens(std::string text)   // the server's look real to a secret scan
 {
@@ -292,6 +299,175 @@ CASE(summer_time_keeps_the_session)
     expect_eq(times("/robot/refresh"), "240,480", "the token is refreshed when it would have been");
     expect_eq(times("/robot/start"), "0", "the robot stays in its session");
     expect_eq(times("/robot/end"), "", "which goes on");
+}
+CASE(three_failed_heartbeats_span_three_intervals)
+{
+    attach_robot();
+    run(30);
+    server.next("/robot/heartbeat", Reply{503, "{\"message\":\"Service Unavailable\"}"}, 1000);
+    run(201);   // the first one fails at 61: this is 170 seconds later
+    expect_eq(times("/robot/heartbeat"), "1,61,121,181", "each try comes one interval after the one before");
+    expect(program != nullptr, "170 seconds after the first failure the robot is still on the chart");
+}
+CASE(the_documented_time_without_a_heartbeat_ends_the_robot)
+{
+    attach_robot();
+    run(30);
+    server.next("/robot/heartbeat", Reply{503, "{\"message\":\"Service Unavailable\"}"}, 1000);
+    run(3600);
+    expect(!program, "the robot is off the chart");
+    expect_eq(times("/robot/heartbeat"), "1,61,121,181,241", "180 seconds after the first failure, with a try every interval");
+    expect_eq(times("/robot/end"), "241", "it ends its session then");
+    expect_eq(said("/robot/end", "reason"), "\"error_shutdown\"", "because of an error");
+    expect(terminal.alerts.size() == 1, "the customer is told once");
+    expect(journal_says("no heartbeat has succeeded in 180 seconds (4 tries). The last answer was HTTP 503."),
+           "and the journal gives the real reason");
+}
+CASE(the_documented_time_follows_the_servers_interval)
+{
+    server.interval = 30;
+    attach_robot();
+    run(20);
+    server.offline = true;
+    run(3600);
+    expect(!program, "the robot is off the chart");
+    expect_eq(times("/robot/heartbeat"), "1,31,61,91,121", "three intervals of 30 seconds after the first failure");
+}
+CASE(a_computer_that_slept_has_its_tries_left)
+{
+    attach_robot();
+    run(30);
+    server.next("/robot/heartbeat", NO_CONNECTION, 2);
+    run(31);
+    terminal.pass(200 * 1000);   // it sleeps after the first of them, and has no network yet when it wakes up
+    run(120);
+    expect(program != nullptr && server.active, "the robot is still on the chart, in its session");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+CASE(a_heartbeat_refused_for_its_number_keeps_the_pace)
+{
+    attach_robot();
+    run(30);
+    server.next("/robot/heartbeat", Reply{409, R"({"status":409,"title":"Invalid Sequence Number","context":{"expected_sequence":2}})"}, 1000);
+    run(3600);
+    expect_eq(times("/robot/heartbeat"), "1,61,62,122,182,242", "the corrected number goes out at once, and then one try an interval");
+    expect(!program, "the documented time holds for it too");
+}
+static int told_to_stop = 0;    // how often the robot was told that the server asks it to stop,
+static std::string told_why;    // and with which reason
+class ClosesItsTrades : public Robot
+{
+public:
+    void on_termination_requested(string event_json) override
+    {
+        told_to_stop++;
+        told_why = at(read_json(event_json.s), "reason");
+        Robot::on_termination_requested(event_json);
+    }
+};
+CASE(a_robot_hears_the_servers_whole_reason)
+{
+    terminal.event_text = 63;
+    attach<ClosesItsTrades>();
+    run(30);
+    server.termination = R"(The licence has ended. Renew it on the page \"My licences\", then put the robot on the chart again.)";
+    run(60);
+    expect(!program, "the robot is off the chart");
+    expect_eq(std::to_string(told_to_stop), "1", "it was told once that the server asked for it");
+    expect_eq(told_why, "\"" + server.termination + "\"", "and why");
+    expect(terminal.alerts.size() == 1, "the customer is told once");
+}
+CASE(the_end_of_another_product_leaves_this_one_alone)
+{
+    attach_robot();
+    run(90);
+    for(int event : {1005, 1002, 1003})   // termination requested, start and end, sent to every program on the chart
+        EventChartCustom(0, event, 0, 0, R"({"reason":"ended","session_id":99})");
+    run(60);
+    expect(program != nullptr && server.active, "the robot is still on the chart, in its session");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+class StopsItself : public Robot
+{
+public:
+    void stop(const char *why) { m_sdk_context->terminate(string(why)); }
+};
+static void stops_itself(const char *why)
+{
+    attach<StopsItself>();
+    run(90);
+    static_cast<StopsItself *>(program.get())->stop(why);
+    run(60);
+    expect(!program, "the robot is off the chart");
+    expect_eq(said("/robot/end", "reason"), "\"normal_shutdown\"", "its session ended once, as it wanted");
+    expect(terminal.alerts.size() == 1 && terminal.alerts.front().find(why) != std::string::npos, "the customer is told why, once");
+}
+CASE(a_robot_that_ends_its_session_leaves_the_chart) { stops_itself("Daily loss limit reached"); }
+CASE(a_robot_that_ends_its_session_leaves_the_chart_whatever_it_says) { stops_itself("Daily loss limit \"5%\" reached"); }
+CASE(lost_connection_is_not_reported_as_server_termination)
+{
+    attach<ClosesItsTrades>();
+    run(30);
+    server.offline = true;
+    run(3600);
+    expect(!program, "the robot is off the chart");
+    expect_eq(std::to_string(told_to_stop), "0", "and was not told that the server asked for it");
+}
+static void one_refresh_fails(const Reply &reply)
+{
+    attach_robot();
+    run(200);
+    server.next("/robot/refresh", reply);   // the one at 240
+    run(300);
+    expect(program != nullptr && server.active, "the robot is still on the chart, in its session");
+    expect_eq(times("/robot/start"), "0", "the one it started");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+CASE(transient_refresh_failure_keeps_the_robot) { one_refresh_fails(Reply{503, ""}); }
+CASE(transient_refresh_failure_keeps_the_robot_json) { one_refresh_fails(Reply{503, "{\"message\":\"Service Unavailable\"}"}); }
+CASE(transient_refresh_failure_keeps_the_robot_offline) { one_refresh_fails(Reply{0, "", NO_CONNECTION}); }
+CASE(a_refresh_whose_answer_is_lost_keeps_the_robot) { one_refresh_fails(Reply{0, "", REPLY_LOST}); }
+CASE(a_token_that_cannot_be_renewed_ends_the_robot)
+{
+    server.interval = 300;   // the last heartbeat before the end is at 301
+    attach_robot();
+    run(30);
+    server.next("/robot/refresh", Reply{503, ""}, 1000);
+    run(3600);
+    expect(!program, "the robot is off the chart");
+    expect_eq(times("/robot/refresh"), "240,270,300,330,360,390,420,450,480,510,540,570,600",
+              "a try every 30 seconds, until the token has been expired for 300");
+    expect(terminal.alerts.size() == 1 && terminal.alerts.front().find("Connection lost") != std::string::npos,
+           "the customer is told why, once");
+    expect(journal_says("The session token could not be renewed in 360 seconds (13 tries). The last answer was HTTP 503."),
+           "and the journal gives the real reason");
+}
+static void refresh_is_refused(const Reply &reply, const std::string &why)
+{
+    run(200);
+    server.next("/robot/refresh", reply);
+    run(60);
+    expect(!program || program->is_killed(), "the product is off the chart, or switched off: MetaTrader 4 can keep an indicator");
+    expect_eq(times("/robot/refresh"), "240", "it does not ask again");
+    expect_eq(said("/robot/end", "reason"), "\"error_shutdown\"", "it ends its session once, because of an error");
+    expect(terminal.alerts.size() == 1, "the customer is told once");
+    expect(journal_says(why), "and the journal gives the server's own reason");
+}
+static const Reply EXPIRED{403, R"({"title":"License Expired","status":403,"detail":"The \"Pro\" licence ended yesterday.","code":"TMKR-2005"})"};
+CASE(a_refused_refresh_removes_the_robot)
+{
+    attach_robot();
+    refresh_is_refused(EXPIRED, "(HTTP 403): The \"Pro\" licence ended yesterday. [TMKR-2005]");
+}
+CASE(a_refused_refresh_removes_the_indicator)
+{
+    attach_indicator();
+    refresh_is_refused(EXPIRED, "(HTTP 403): The \"Pro\" licence ended yesterday. [TMKR-2005]");
+}
+CASE(a_refused_refresh_removes_the_robot_unauthorized)
+{
+    attach_robot();
+    refresh_is_refused(Reply{401, "{\"message\":\"Unauthorized\"}"}, "(HTTP 401): Unauthorized");
 }
 
 int main(int n, char **names)

@@ -297,6 +297,8 @@ struct Terminal
     bool indicator = false;             // else a robot
     int timer = 0;                      // seconds between two calls of OnTimer(); 0: no timer
     ulong timer_at = 0;                 // when the next one is due, in `ticks`
+    int event_text = -1;                // the most characters of an event's text that arrive (MetaTrader's documents
+                                        // say 63); -1: all of it
     std::vector<std::string> alerts, journal;            // what Alert() showed and Print() wrote
     int last_error = 0;                 // GetLastError()
     std::map<std::string, std::string> files;            // by name; they outlive the program that wrote them
@@ -461,7 +463,7 @@ inline bool EventSetTimer(int seconds)
 { terminal.timer = seconds; terminal.timer_at = terminal.ticks + (ulong)seconds * 1000; return true; }
 inline void EventKillTimer() { terminal.timer = 0; }
 inline bool EventChartCustom(long, int id, long number, double real, const string &text)
-{ terminal.events.push_back({CHARTEVENT_CUSTOM + id, number, real, text}); return true; }
+{ terminal.events.push_back({CHARTEVENT_CUSTOM + id, number, real, StringSubstr(text, 0, terminal.event_text)}); return true; }
 inline void ExpertRemove() { terminal.removed++; }
 inline long ChartID() { return 77; }
 inline void ChartRedraw(long = 0) {}

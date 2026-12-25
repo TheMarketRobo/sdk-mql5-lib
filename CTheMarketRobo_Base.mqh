@@ -195,6 +195,7 @@ protected:
     string          m_indicator_short_name;   // For ChartIndicatorDelete self-removal
     bool            m_pending_removal;        // Deferred removal flag (set during init, executed on first tick/timer)
     bool            m_killed;                 // Indicator functionally dead (security: all output cleared, calc blocked)
+    bool            m_leaving;                // It is being taken off the chart, and the customer was told why
     int             m_indicator_buffer_count; // Number of indicator buffers (for kill_indicator draw clearing)
     bool            m_in_tester_mode;         // True when running in MT4/MT5 Strategy Tester — SDK is offline
     ENUM_TMKR_START_REFUSAL m_start_refusal;  // Why on_init() could not start a session
@@ -287,9 +288,9 @@ protected:
     void   remove_indicator_from_chart();
     bool   check_pending_removal();
     void   kill_indicator();
-    void handle_termination_event(string event_json);
-    void handle_termination_requested_event(string event_json);
-    void handle_token_refresh_event(string event_json);
+    void   leave_chart();
+    void handle_termination_event();
+    void handle_termination_requested_event();
     
     int  init_common(string api_key, long magic_number, ENUM_TMKR_PRODUCT_TYPE product_type);
 };
@@ -309,6 +310,7 @@ CTMKR_RobotBase::CTMKR_RobotBase(string robot_version_uuid, ITMKR_RobotConfig* r
     m_indicator_short_name = "";
     m_pending_removal = false;
     m_killed = false;
+    m_leaving = false;
     m_indicator_buffer_count = 0;
     m_in_tester_mode = false;
     m_start_refusal = TMKR_START_NOT_ATTEMPTED;
@@ -332,6 +334,7 @@ CTMKR_RobotBase::CTMKR_RobotBase(string robot_version_uuid)
     m_indicator_short_name = "";
     m_pending_removal = false;
     m_killed = false;
+    m_leaving = false;
     m_indicator_buffer_count = 0;
     m_in_tester_mode = false;
     m_start_refusal = TMKR_START_NOT_ATTEMPTED;
@@ -505,6 +508,17 @@ void CTMKR_RobotBase::kill_indicator()
     ChartRedraw(0);
 
     Print("SDK Security: Indicator functionally killed — all output cleared, calculation blocked.");
+}
+
+//+------------------------------------------------------------------+
+//| Take this product off its chart. From now on it ignores the SDK's |
+//| events, so the customer is not told a second time.                |
+//+------------------------------------------------------------------+
+void CTMKR_RobotBase::leave_chart()
+{
+    m_leaving = true;
+    if(is_robot_mode()) ExpertRemove();
+    else remove_indicator_from_chart();
 }
 
 //+------------------------------------------------------------------+
@@ -829,7 +843,9 @@ void CTMKR_RobotBase::on_chart_event(const int tmkr_id, const long &lparam, cons
 {
     // Tester mode: SDK does not emit chart events, and MQL5 indicators
     // do not receive any chart events in tester anyway. Bail early.
-    if(m_in_tester_mode) return;
+    if(m_in_tester_mode || m_leaving) return;
+
+    bool tmkr_ending = (CheckPointer(m_sdk_context) != POINTER_INVALID && m_sdk_context.is_ending());
 
     switch(tmkr_id)
     {
@@ -841,41 +857,17 @@ void CTMKR_RobotBase::on_chart_event(const int tmkr_id, const long &lparam, cons
             if(is_robot_mode())
                 on_symbol_changed(sparam);
             break;
+        // The end of a session. The event only calls: every SDK product on the chart gets it, and its
+        // text can arrive cut. Whether this session ends, and why, is in the context.
+        case TMKR_EVENT_TERMINATION_REQUESTED:
+            if(tmkr_ending && m_sdk_context.get_end_code() == TMKR_ERR_6001) handle_termination_requested_event();
+            break;
         case TMKR_EVENT_TERMINATION_START:
         case TMKR_EVENT_TERMINATION_END:
-        {
-            // Guard: ignore termination events from a previous (stale) session.
-            // After a non-destructive deinit → reinit cycle, the chart event queue
-            // may still contain events fired by the old instance.
-            if(CheckPointer(m_sdk_context) != POINTER_INVALID
-               && CheckPointer(m_sdk_context.session_manager) != POINTER_INVALID)
-            {
-                CTMKR_JAVal guard_data;
-                string sparam_copy = sparam;
-                if(guard_data.parse(sparam_copy))
-                {
-                    CTMKR_JAVal* sid_node = guard_data["session_id"];
-                    if(CheckPointer(sid_node) != POINTER_INVALID)
-                    {
-                        ulong event_sid = (ulong)sid_node.get_long();
-                        ulong current_sid = m_sdk_context.session_manager.get_session_id();
-                        if(event_sid != 0 && current_sid != 0 && event_sid != current_sid)
-                        {
-                            if(SDKShouldLogWarning()) Print("SDK Warning: Ignoring stale termination event from session ",
-                                  event_sid, " (current session: ", current_sid, ").");
-                            break;
-                        }
-                    }
-                }
-            }
-            handle_termination_event(sparam);
-            break;
-        }
-        case TMKR_EVENT_TERMINATION_REQUESTED:
-            handle_termination_requested_event(sparam);
-            break;
-        case TMKR_EVENT_TOKEN_REFRESH:
-            handle_token_refresh_event(sparam);
+            if(tmkr_ending)
+                handle_termination_event();
+            else if(SDKShouldLogWarning())
+                Print("SDK Warning: Ignoring the end of another session on this chart.");
             break;
     }
 }
@@ -986,44 +978,44 @@ void CTMKR_RobotBase::print_sdk_configuration() const
 }
 
 //+------------------------------------------------------------------+
-//| Handle termination event (session already ended on server)        |
+//| The session ends: tell the customer why, once, and leave          |
 //+------------------------------------------------------------------+
-void CTMKR_RobotBase::handle_termination_event(string event_json)
+void CTMKR_RobotBase::handle_termination_event()
 {
-    CTMKR_JAVal event_data;
-    if(!event_data.parse(event_json)) return;
+    string tmkr_code   = m_sdk_context.get_end_code();
+    string tmkr_reason = m_sdk_context.get_end_reason();
+    string tmkr_leaves = is_robot_mode() ? "The robot will be removed" : "The indicator will be removed from the chart";
 
-    string tmkr_reason = event_data["reason"].get_string();
-    
-    if(is_robot_mode())
-    {
-        TMKRUserErrorCoded(TMKR_ERR_6001, "Session terminated by server. Reason: " + tmkr_reason);
-        ExpertRemove();
-    }
+    if(tmkr_code == TMKR_ERR_4002)
+        TMKRUserErrorCodedWithDetails(tmkr_code, "Connection lost. " + tmkr_leaves + ".", tmkr_reason);
+    else if(tmkr_code == TMKR_ERR_6002)
+        TMKRUserErrorCodedWithDetails(tmkr_code, "Authentication failed. " + tmkr_leaves +
+            (is_robot_mode() ? " to prevent an unauthorized session." : "."), tmkr_reason);
+    else if(tmkr_code == "")   // the product's own code ended it
+        TMKRUserNotice("Session ended. " + tmkr_leaves + ". Reason: " + tmkr_reason);
+    else if(is_robot_mode())
+        TMKRUserErrorCoded(tmkr_code, "Session terminated by server. Reason: " + tmkr_reason);
     else
-    {
-        TMKRUserErrorCodedWithDetails(TMKR_ERR_6001,
-            "Session ended. The indicator will be removed from the chart.",
+        TMKRUserErrorCodedWithDetails(tmkr_code, "Session ended. " + tmkr_leaves + ".",
             "Server termination reason: " + tmkr_reason);
-        remove_indicator_from_chart();
-    }
+
+    leave_chart();
 }
 
 //+------------------------------------------------------------------+
-//| Handle termination requested event (server asked to stop)         |
+//| The server asked the session to stop: the product's own handler   |
+//| runs first. One that does not leave the chart is taken off it by  |
+//| the next event, in handle_termination_event().                    |
 //+------------------------------------------------------------------+
-void CTMKR_RobotBase::handle_termination_requested_event(string event_json)
+void CTMKR_RobotBase::handle_termination_requested_event()
 {
-    CTMKR_JAVal event_data;
-    if(!event_data.parse(event_json)) return;
-
-    string tmkr_reason = event_data["reason"].get_string();
+    string tmkr_reason = m_sdk_context.get_end_reason();
     
     TMKRErrorCoded(TMKR_ERR_6001, "SERVER REQUESTED SESSION TERMINATION. Reason: " + tmkr_reason +
           ". " + (is_robot_mode() ? "The Expert Advisor will now terminate..."
                                   : "The Indicator session will now terminate..."));
 
-    on_termination_requested(event_json);
+    on_termination_requested("{\"reason\":" + TMKREventText(tmkr_reason) + "}");
 }
 
 //+------------------------------------------------------------------+
@@ -1040,43 +1032,14 @@ void CTMKR_RobotBase::on_termination_requested(string event_json)
     if(is_robot_mode())
     {
         TMKRUserErrorCoded(TMKR_ERR_6001, "Server requested termination: " + tmkr_reason);
-        ExpertRemove();
     }
     else
     {
         TMKRUserErrorCodedWithDetails(TMKR_ERR_6001,
             "Session stopped by server. The indicator will be removed from the chart.",
             "Termination reason: " + tmkr_reason);
-        remove_indicator_from_chart();
     }
-}
-
-//+------------------------------------------------------------------+
-//| Handle token refresh event                                        |
-//+------------------------------------------------------------------+
-void CTMKR_RobotBase::handle_token_refresh_event(string event_json)
-{
-    CTMKR_JAVal event_data;
-    if(!event_data.parse(event_json)) return;
-
-    bool success = event_data["success"].get_bool();
-    if(!success)
-    {
-        if(is_robot_mode())
-        {
-            TMKRUserErrorCoded(TMKR_ERR_6002, "Authentication failed. The robot will be removed to prevent an unauthorized session.");
-            ExpertRemove();
-        }
-        else
-        {
-            TMKRUserErrorCoded(TMKR_ERR_6002, "Authentication failed. The indicator will be removed from the chart.");
-            remove_indicator_from_chart();
-        }
-    }
-    else
-    {
-        if(SDKShouldLogInfo()) Print("SDK Info: Authentication token refreshed successfully.");
-    }
+    leave_chart();
 }
 
 //+------------------------------------------------------------------+

@@ -1,7 +1,7 @@
 // A test server for the SDK: the four /robot/ endpoints that docs/api/ describes.
 //
 // It keeps one session and holds the program to the platform's rules: a body is valid JSON, the number of
-// a heartbeat never goes back, and a call after the start carries the token that was given last. Left
+// a heartbeat never goes back, and a call after the start carries a token that counts: see takes(). Left
 // alone, it answers as the platform does when all is well. A test changes that through the public fields,
 // and with next(), which gives the next calls of one endpoint an answer, or a fault, of the test's own:
 //
@@ -120,7 +120,7 @@ private:
     static const int GRACE = 300;   // seconds a token may be expired when it asks for a new one, or for the end
     std::map<std::string, std::deque<Reply>> script;
     std::string token;              // the one it gave last
-    long expires = 0;
+    std::map<std::string, long> expires;   // when each token of the session runs out
     int sessions = 0, tokens = 0;
 
     static std::string base64url(const std::string &in)
@@ -139,11 +139,20 @@ private:
     }
     std::string new_token()
     {
-        expires = terminal.utc + token_lifetime;
+        const long end = terminal.utc + token_lifetime;
         token = base64url("{\"alg\":\"HS256\"}") + "." +
                 base64url("{\"jti\":\"" + std::to_string(++tokens) + "\",\"session_id\":\"" + std::to_string(sessions) +
-                          "\",\"iat\":" + std::to_string(terminal.utc) + ",\"exp\":" + std::to_string(expires) + "}") + ".c2ln";
+                          "\",\"iat\":" + std::to_string(terminal.utc) + ",\"exp\":" + std::to_string(end) + "}") + ".c2ln";
+        expires[token] = end;
         return "\"jwt\":\"" + token + "\",\"expires_in\":" + std::to_string(token_lifetime);
+    }
+    bool takes(const Request &request, long grace) const   // the token this call carries
+    {
+        static const std::string before = "Authorization: Bearer ";
+        const size_t from = request.headers.find(before) + before.size();
+        const auto given = expires.find(request.headers.substr(from, request.headers.find("\r\n", from) - from));
+        if(!active || given == expires.end()) return false;
+        return terminal.utc < given->second ? given->first == token : terminal.utc < given->second + grace;
     }
     static Reply refused(int code, const std::string &why, const std::string &more = "")
     { return Reply{code, "{\"status\":" + std::to_string(code) + ",\"title\":\"" + why + "\"" + more + "}"}; }
@@ -154,9 +163,7 @@ private:
         if(said.empty()) return refused(400, "The body is not valid JSON");
         if(request.path == "/robot/start") return start();
         const bool beats = request.path == "/robot/heartbeat";
-        if(!active || request.headers.find("Authorization: Bearer " + token + "\r\n") == std::string::npos ||
-           terminal.utc >= expires + (beats ? 0 : GRACE))
-            return Reply{403, "{\"message\":\"Forbidden\"}"};
+        if(!takes(request, beats ? 0 : GRACE)) return Reply{403, "{\"message\":\"Forbidden\"}"};
         if(beats) return heartbeat(said);
         if(request.path == "/robot/refresh") return Reply{200, "{" + new_token() + "}"};
         if(request.path != "/robot/end") return refused(404, "No such endpoint");
@@ -167,6 +174,7 @@ private:
     {
         active = true;
         accepted.clear();
+        expires.clear();
         sessions++;
         return Reply{200, "{" + new_token() + ",\"session_id\":\"" + std::to_string(sessions) + "\"" +
                           (config.empty() ? "" : ",\"robot_config\":" + config + ",\"robot_config_change_request\":" +

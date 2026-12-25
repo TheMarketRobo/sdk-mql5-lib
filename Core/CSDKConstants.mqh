@@ -360,6 +360,12 @@
 #define TMKR_TOKEN_REFRESH_RETRY_SECONDS 30
 
 /**
+ * How long after its expiry the server still takes a token that asks for a new one, in seconds.
+ * A refresh that fails is tried again until then: see CTMKR_SessionManager::refresh_failed().
+ */
+#define TMKR_TOKEN_REFRESH_GRACE_SECONDS 300
+
+/**
  * Default heartbeat interval in seconds.
  * This is the fallback interval if the server doesn't specify one.
  */
@@ -372,10 +378,10 @@
 #define TMKR_MAX_HEARTBEAT_INTERVAL 300
 
 /**
- * Default number of heartbeat intervals to allow failed before removing the product.
- * If connectivity is lost, after this many consecutive heartbeat failures the product
- * (EA or indicator) is removed from the chart. Example: interval=60s, default=3
- * -> remove after 3*60 = 180 seconds of continued failure.
+ * Default number of heartbeat intervals without a success before the product (EA or indicator) is
+ * removed from the chart. It is time that counts, from the first heartbeat that failed, and the
+ * heartbeats go on at their interval meanwhile. Example: interval=60s, default=3 -> removed when none
+ * has succeeded for 3*60 = 180 seconds.
  */
 #define TMKR_DEFAULT_MAX_HEARTBEAT_FAILURE_INTERVALS 3
 
