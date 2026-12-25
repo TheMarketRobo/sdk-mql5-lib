@@ -18,7 +18,14 @@
 #
 #   | CI job          | Local gate                                                      |
 #   |-----------------|-----------------------------------------------------------------|
-#   | sdk-tls-flags   | tools/gate-sdk-tls-flags.sh — THE SAME SCRIPT ci.yml runs.      |
+#   | sdk-tls-flags   | TWO steps, as ci.yml runs them, each THE SAME SCRIPT:           |
+#   |                 | tools/gate-sdk-tls-flags.sh, then                               |
+#   |                 | tools/test-session-lifecycle.sh (the SDK run through the life   |
+#   |                 | of a session, both dialects, in a simulated terminal against a  |
+#   |                 | test server). The second is a gate of its own here,             |
+#   |                 | session-lifecycle: NOTE where clang++ or python3 is missing.    |
+#   |                 | On the runner that is a failure. A second STEP, not a job: no   |
+#   |                 | new required context exists.                                    |
 #   | secret-defaults | TWO steps, as ci.yml runs them, each THE SAME SCRIPT:           |
 #   |                 | tools/gate-secret-defaults.sh, then tools/gate-licence-files.sh |
 #   |                 | (gap 17 B2: LICENSE matches tools/licence.sha256, the notice    |
@@ -116,10 +123,11 @@ gate_gate0() {
 # ---------------------------------------------------------------------------
 # Gates 1-2 — mirror of ci.yml jobs sdk-tls-flags and secret-defaults. Each is THE SAME
 # SCRIPT the workflow runs, so this mirror cannot drift from CI by transcription.
-# secret-defaults has two steps in ci.yml, so both run here and BOTH always run: a red
-# first step must not hide the second's verdict.
+# Each job has two steps in ci.yml, so both run here and BOTH always run: a red first
+# step must not hide the second's verdict.
 # ---------------------------------------------------------------------------
-gate_sdk_tls_flags()   { bash "$ROOT/tools/gate-sdk-tls-flags.sh"; }
+gate_sdk_tls_flags()     { bash "$ROOT/tools/gate-sdk-tls-flags.sh"; }
+gate_session_lifecycle() { bash "$ROOT/tools/test-session-lifecycle.sh"; }
 gate_secret_defaults() {
   local rc=0
   bash "$ROOT/tools/gate-secret-defaults.sh" || rc=1
@@ -282,6 +290,7 @@ run_gate() { # <display-name> <function>
 
 run_gate "gate0"            gate_gate0
 run_gate "sdk-tls-flags"    gate_sdk_tls_flags
+run_gate "session-lifecycle" gate_session_lifecycle
 run_gate "secret-defaults"  gate_secret_defaults
 run_gate "commitlint"       gate_commitlint
 run_gate "commit-msg-hook"  gate_commit_msg_hook

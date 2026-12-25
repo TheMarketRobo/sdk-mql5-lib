@@ -13,7 +13,12 @@
 #
 # Three substantive jobs + the aggregation context:
 #   sdk-tls-flags   — the indicator transport may not waive TLS hostname/expiry
-#                     validation (audit state-path SDK-1 / MQL-1, HIGH).
+#                     validation (audit state-path SDK-1 / MQL-1, HIGH). Its SECOND step
+#                     is tools/test-session-lifecycle.sh: the SDK, and both transports,
+#                     run through the life of a session in a simulated terminal against a
+#                     test server, in both dialects. A second STEP, not a new job, as in
+#                     secret-defaults below. It needs clang++ and python3, which the
+#                     runner's image has; without them it fails.
 #   secret-defaults — no credential-shaped input or profile value ships a non-empty
 #                     default in this PUBLIC repo (SDK-5, HIGH). Its SECOND step is
 #                     tools/gate-licence-files.sh (gap 17 B2): LICENSE matches its pin,
@@ -75,6 +80,9 @@ jobs:
 
       - name: No unguarded IGNORE_CERT; the debug guard is never defined
         run: bash tools/gate-sdk-tls-flags.sh
+
+      - name: The life of a session, run in a simulated terminal
+        run: bash tools/test-session-lifecycle.sh
 
   secret-defaults:
     name: No credential ships as a default (SDK-5)

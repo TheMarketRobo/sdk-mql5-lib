@@ -37,7 +37,7 @@ The parent repo (`mql5-sample-lib`) contains the sample integrations. The standa
 
 ## Language
 
-MQL4/MQL5 (C++-like). Files are `.mqh` headers — no standalone compilation. Compilation requires MetaEditor (MetaTrader IDE); there is no CLI build system. Only MetaEditor proves that a change compiles, and only a chart shows it against a real account. What the SDK sends to the server can be tested without either: `tools/simulator/` runs the headers in a simulated terminal (see `deal-reporting` below).
+MQL4/MQL5 (C++-like). Files are `.mqh` headers — no standalone compilation. Compilation requires MetaEditor (MetaTrader IDE); there is no CLI build system. Only MetaEditor proves that a change compiles, and only a chart shows it against a real account. What the SDK sends to the server, and when, can be tested without either: `tools/simulator/` runs the headers in a simulated terminal (see `session-lifecycle` and `deal-reporting` below).
 
 ## CI and local verification
 
@@ -58,7 +58,7 @@ two source gates are **the same scripts CI runs**, not transcriptions of them:
 
 | CI job | Local gate | What it defends |
 |---|---|---|
-| `sdk-tls-flags` | `tools/gate-sdk-tls-flags.sh` | `TMKR_INSECURE_TLS_DEBUG` is `#define`d nowhere, and every `IGNORE_CERT` mention sits inside a guard region or a comment. This is the SDK-1/MQL-1 defect: `CWinINetHttpService` once set `INTERNET_FLAG_IGNORE_CERT_CN_INVALID \| _DATE_INVALID` unconditionally, so every request — each carrying the vendor API key and the session token — accepted any CA-issued certificate for any hostname |
+| `sdk-tls-flags` | two steps, one script each: `tools/gate-sdk-tls-flags.sh`, then `tools/test-session-lifecycle.sh` | Step 1: `TMKR_INSECURE_TLS_DEBUG` is `#define`d nowhere, and every `IGNORE_CERT` mention sits inside a guard region or a comment. This is the SDK-1/MQL-1 defect: `CWinINetHttpService` once set `INTERNET_FLAG_IGNORE_CERT_CN_INVALID \| _DATE_INVALID` unconditionally, so every request — each carrying the vendor API key and the session token — accepted any CA-issued certificate for any hostname. Step 2: the life of a session, run rather than read, in both dialects (see `session-lifecycle` below). A second *step* of an existing job, so there is no new required context |
 | `secret-defaults` | two steps, one script each: `tools/gate-secret-defaults.sh`, then `tools/gate-licence-files.sh` | Step 1: no credential-shaped `input string` default (or `.chr`/`.set` profile value) is non-empty; it scans by **name shape**, not by path, so the next site cannot be added silently. Step 2 (gap 17 B2): `LICENSE` exists and its SHA-256 equals the pin in `tools/licence.sha256`; `THIRD-PARTY-NOTICES.md` and the `Services/CWinINetHttpService.mqh` header both carry the upstream copyright line; every tracked `.mqh` carries the holder line and one SPDX line, `// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception`, in its first 12 lines (`Services/CWinINetHttpService.mqh`, which adapts an MIT-licensed file, must carry `MIT AND Apache-2.0 WITH LLVM-exception` instead, and no other file may; the generated `Core/CSDKErrorCatalog.generated.mqh` is a named, shrink-only exemption: aws owns its generator, and the row must go once the generator emits the line); no tracked file carries the old rights-reserved line; no tracked file but `Core/CSDKConstants.mqh` names the retired staging host. A second *step* of an existing job, so there is no new required context |
 | `commitlint` | the packages ci.yml installs, config pinned at `tools/commitlint.config.cjs`, over `merge-base(origin/main)..HEAD`. An **empty** range reports `NOTE`, never `PASS` |
 
@@ -109,7 +109,7 @@ written (no version-shaped string literal in `Services/`; the WinINet user agent
 `MAGIC_NUMBER_IN_USE` start warning as a user error, and the default log level is
 `TMKR_LOG_ERROR`. The wrapper's required `sdk-version-consistency` job checks the literal rule
 again from its side of the gitlink. And so is `deal-reporting`, `tools/test-deal-reporting.sh`
-(v1.6.0), the one test here that **runs** the SDK: `tools/simulator/mql2cpp.py` translates the headers
+(v1.6.0), which **runs** the SDK: `tools/simulator/mql2cpp.py` translates the headers
 into C++, `terminal.hpp` stands in for the terminal, and `deal-reporting.cpp` drives a robot against a
 test server in both dialects. It holds that a heartbeat without the server's switch is v1.5.0's, byte
 for byte, that with it every deal of the robot, and no other trade, is sent until the server
@@ -124,6 +124,14 @@ directions — and demands the gate go red with the right message each time. �
 text is pinned: never edit `LICENSE` without the owner's decision (decision record
 `docs/adr/0003-…` in hub) and then `shasum -a 256 LICENSE` into `tools/licence.sha256` in the same
 commit. The push trigger in `ci.yml` has no `paths-ignore`, because this gate reads the docs.
+
+**`session-lifecycle` is the other test that runs the SDK, and a step of a required job.** In the same
+simulator, whose clocks a case sets, `tools/test-session-lifecycle.sh` takes a robot and an indicator, in
+both dialects, through the life of a session against `tools/simulator/server.hpp`, whose answers a case
+scripts: a start, heartbeats, a token refresh, a config change, a termination, a clean end, a restart, a
+connection lost and found again, and a change to summer time. It takes about ten seconds. **A change of
+what the SDK sends, or of when it sends it, starts there with a case that fails:** the top of
+`tools/simulator/session-lifecycle.cpp` says how to write one.
 
 **Maintenance contract:** any change to `required-checks`'s `needs:` list, or to a mirrored step's
 commands, updates `tools/verify-local.sh`'s header, `.github/required-checks.snapshot` and this
