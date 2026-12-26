@@ -641,6 +641,12 @@ int CTMKR_RobotBase::init_common(string api_key, long magic_number, ENUM_TMKR_PR
         return INIT_FAILED;
     }
 
+    if(is_ind && !TMKRIndicatorMayConnect())   // it has told the customer why
+    {
+        m_pending_removal = true;
+        return INIT_FAILED;
+    }
+
     if(is_ind && m_indicator_short_name == "")
     {
         TMKRWarnCoded(TMKR_ERR_1004,

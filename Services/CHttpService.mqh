@@ -142,6 +142,25 @@ string TmrRedactForLog(string tmkr_text)
     return tmkr_out;
 }
 
+//--- An indicator reaches the server through wininet.dll ---------------------
+//  MetaTrader 4 starts a program whose "Allow DLL imports" is off, and stops it
+//  at its first call of a DLL, where no line of the SDK can say why. So this is
+//  asked before that call, and the customer is told which setting it is.
+//  (MetaTrader 5 does not start such a program, and says so in its own journal.)
+bool TMKRIndicatorMayConnect()
+{
+#ifndef TMKR_NO_WININET
+    if(!(bool)MQLInfoInteger(MQL_DLLS_ALLOWED))
+    {
+        TMKRUserErrorCoded(TMKR_ERR_3010,
+                           "This indicator cannot connect while \"Allow DLL imports\" is off. Add it to the chart "
+                           "again, and tick \"Allow DLL imports\" on the Common tab of its settings.");
+        return false;
+    }
+#endif
+    return true;
+}
+
 /**
  * @class CHttpResponse
  * @brief Represents the response from an HTTP request.
@@ -405,10 +424,11 @@ CTMKR_HttpResponse* CTMKR_HttpService::post_wininet(string endpoint, string jwt_
     if(tmkr_status == -1)
     {
         response.code = -1;
-        response.body = "WinINet request failed. Check DLL imports are enabled and network connectivity.";
-        // Indicators reach the network via DLLs; surface the DLL-imports code.
-        TMKRErrorCoded(TMKR_ERR_3010,
-                       "Indicator network request failed. Enable 'Allow DLL imports' (indicator Properties > Common) and check connectivity.");
+        response.body = "WinINet request failed. Check the internet connection.";
+        // Not "Allow DLL imports": it is on, or TMKRIndicatorMayConnect() had refused the start.
+        TMKRErrorCoded(TMKR_ERR_3011,
+                       "Indicator network request failed. Check the internet connection, and that no firewall or "
+                       "antivirus program keeps MetaTrader from the server.");
         if(m_enable_logging)
         {
             Print("============================================================");

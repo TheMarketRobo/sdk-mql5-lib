@@ -230,7 +230,7 @@ enum {
 };
 enum {
     MQL_PROGRAM_NAME = 300, MQL_PROGRAM_TYPE, MQL_PROGRAM_PATH, MQL_TRADE_ALLOWED, MQL_OPTIMIZATION, MQL_TESTER,
-    MQL_VISUAL_MODE, MQL_FRAME_MODE, MQL_FORWARD,
+    MQL_VISUAL_MODE, MQL_FRAME_MODE, MQL_FORWARD, MQL_DLLS_ALLOWED,
 };
 enum { PROGRAM_EXPERT = 2, PROGRAM_INDICATOR = 4 };
 enum {
@@ -304,6 +304,8 @@ struct Terminal
 
     //--- The program, and what it does
     bool indicator = false;             // else a robot
+    bool dlls_allowed = true;           // "Allow DLL imports" in its properties. Off: MetaTrader 4 stops it at its first
+                                        // call of a DLL; MetaTrader 5 does not load it, if it imports one
     int timer = 0;                      // seconds between two calls of OnTimer(); 0: no timer
     long stop_at = 0;                   // the right time at which the user takes the program off the chart while one of
                                         // its handlers runs; 0: never
@@ -461,7 +463,7 @@ inline string TerminalInfoString(int p) { return text_of(p, "terminal"); }
 inline int MQLInfoInteger(int p)
 {
     return p == MQL_PROGRAM_TYPE ? (terminal.indicator ? PROGRAM_INDICATOR : PROGRAM_EXPERT) :
-           p == MQL_TESTER ? terminal.in_tester : 0;
+           p == MQL_TESTER ? terminal.in_tester : p == MQL_DLLS_ALLOWED ? terminal.dlls_allowed : 0;
 }
 inline string MQLInfoString(int) { return "robot"; }
 inline int SymbolsTotal(bool) { return 1; }
@@ -555,8 +557,9 @@ inline NetHandle &net_handle(long handle)
 inline long open_handle(const NetHandle &from) { terminal.net[++terminal.last_handle] = from; return terminal.last_handle; }
 inline int InternetCloseHandle(long handle) { net_handle(handle); terminal.net.erase(handle); return 1; }
 typedef MqlArray<ushort> Text;
-inline long InternetOpenW(const Text &agent, int, const Text &, const Text &, uint)
+inline long InternetOpenW(const Text &agent, int, const Text &, const Text &, uint)   // the first call of every request
 {
+    if(!terminal.dlls_allowed) mql_stop("a DLL was called, and \"Allow DLL imports\" is off");
     NetHandle session;
     session.request.headers = "User-Agent: " + ShortArrayToString(agent).s + "\r\n";
     return open_handle(session);

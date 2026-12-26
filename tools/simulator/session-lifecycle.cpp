@@ -814,6 +814,30 @@ CASE(a_start_without_a_connection_is_not_tried_again)
     server.offline = true;
     refused_for_good("0", "TMKR-3020");
 }
+// An indicator reaches the server through a DLL, which its "Allow DLL imports" has to permit.
+CASE(an_indicator_that_may_not_use_its_dll_names_the_setting)
+{
+    terminal.dlls_allowed = false;
+    attach_indicator();
+    expect(!program && terminal.requests.empty(), "the indicator leaves the chart, and has sent nothing");
+    expect(terminal.alerts.size() == 1, "the customer is told once");
+    expect(!terminal.alerts.empty() && terminal.alerts.front().find("[TMKR-3010]") == 0 &&
+           terminal.alerts.front().find("\"Allow DLL imports\"") != std::string::npos, "with the name of the setting");
+}
+CASE(a_robot_needs_no_dll)
+{
+    terminal.dlls_allowed = false;
+    attach_robot();
+    run(90);
+    expect(program && server.active && terminal.alerts.empty(), "the robot is in a session, and the customer sees no alert");
+}
+CASE(an_indicator_without_a_connection_is_not_told_to_change_that_setting)   // it is on, or nothing would be sent
+{
+    server.offline = true;
+    attach_indicator();
+    expect(journal_says("[TMKR-3011] TheMarketRobo: Indicator network request failed."), "the journal names the failed request");
+    expect(!journal_says("DLL"), "and no DLL");
+}
 CASE(a_start_with_an_invalid_configuration_ends_its_session)
 {
     inputs_valid = false;
