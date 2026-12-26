@@ -168,6 +168,7 @@ void CTMKR_ConfigurationManager::process_change_request(const CTMKR_JAVal &chang
             string field_name = field_node.get_string();
             string new_value_str = (CheckPointer(value_node) != POINTER_INVALID) 
                                    ? value_node.to_string() : "";
+            string tmkr_asked = new_value_str;   // as JSON, so with its type
             
             // Remove quotes from string values
             if(StringLen(new_value_str) >= 2 && 
@@ -187,7 +188,7 @@ void CTMKR_ConfigurationManager::process_change_request(const CTMKR_JAVal &chang
             
             // requested_value (required)
             CTMKR_JAVal* rv_val = new CTMKR_JAVal();
-            rv_val.set_string(new_value_str);
+            rv_val.parse(tmkr_asked);
             result_item.Add("requested_value", rv_val);
             
             string tmkr_reason = m_enabled ? "" : TMKR_CONFIG_CHANGES_ARE_OFF;
@@ -202,9 +203,20 @@ void CTMKR_ConfigurationManager::process_change_request(const CTMKR_JAVal &chang
                 acc_val.set_bool(true);
                 result_item.Add("accepted", acc_val);
                 
-                // applied_value (optional but included on success)
+                // applied_value (optional but included on success): what the field holds now, with
+                // the field's own type. A choice is what was asked for.
                 CTMKR_JAVal* av_val = new CTMKR_JAVal();
-                av_val.set_string(new_value_str);
+                av_val.parse(tmkr_asked);
+                CTMKR_ConfigField* tmkr_field = m_robot_config.get_field_definition(field_name);
+                if(tmkr_field != NULL)
+                {
+                    switch(tmkr_field.m_type)
+                    {
+                        case TMKR_CONFIG_FIELD_INTEGER: av_val.set_long(StringToInteger(new_value_str)); break;
+                        case TMKR_CONFIG_FIELD_DECIMAL: av_val.set_double(StringToDouble(new_value_str)); break;
+                        case TMKR_CONFIG_FIELD_BOOLEAN: av_val.set_bool(new_value_str == "true" || new_value_str == "1"); break;
+                    }
+                }
                 result_item.Add("applied_value", av_val);
                 
                 accepted_count++;

@@ -16,8 +16,8 @@
 #     the one that counts;
 #   - a refresh that fails is tried again for as long as the server takes the token, and one that is
 #     refused ends the session, with the server's reason in the journal;
-#   - a config change is applied once, and the next heartbeat says what became of it, also when the
-#     product's code has switched such changes off: then the answer is no, and why;
+#   - a config change is applied once, and the next heartbeat says what became of it, each value with the
+#     type of its input; a product whose code has switched such changes off answers no, and why;
 #   - a termination the server asks for ends the session once and takes the robot off the chart, and so
 #     does an end the robot asks for itself, also when the event that says so is lost; the end of
 #     another product on the chart does nothing;

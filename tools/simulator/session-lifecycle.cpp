@@ -40,20 +40,34 @@ static void expect_eq(const std::string &got, const std::string &want, const std
 { expect(got == want, what + "\n        got  " + got + "\n        want " + want); }
 
 //--- a robot and an indicator built on the SDK ---------------------------------------------------
-static int max_trades = 3;                  // the robot's one input
-static bool inputs_valid = true;            // whether it takes the one its start gives it
+static int max_trades = 3;                  // the robot's inputs: a whole number,
+static std::map<std::string, string> others;   // and one of each other kind, as the text it was given
+static bool inputs_valid = true;            // whether it takes the ones its start gives it
 static int inputs_set = 0, inputs_told = 0; // how often it was given a new value, and told that it was
 class Config : public ITMKR_RobotConfig
 {
 public:
     Config() { define_schema(); }
     void define_schema() override
-    { m_schema->add_field(CTMKR_ConfigField::create_integer("max_trades"_s, "Max trades"_s, true, 3)); }
+    {
+        m_schema->add_field(CTMKR_ConfigField::create_integer("max_trades"_s, "Max trades"_s, true, 3));
+        m_schema->add_field(CTMKR_ConfigField::create_decimal("risk"_s, "Risk in percent"_s, true, 1));
+        m_schema->add_field(CTMKR_ConfigField::create_boolean("fridays"_s, "Trade on Fridays"_s, true, true));
+        m_schema->add_field(CTMKR_ConfigField::create_radio("style"_s, "Style"_s, true, "calm"_s)
+                                ->with_option("calm"_s, "Calm"_s)->with_option("fast"_s, "Fast"_s));
+        m_schema->add_field(CTMKR_ConfigField::create_multiple("markets"_s, "Markets"_s, true)
+                                ->with_option("london"_s, "London"_s)->with_option("tokyo"_s, "Tokyo"_s));
+    }
     void apply_defaults() override {}
     string to_json() override { return "{\"max_trades\":" + std::to_string(max_trades) + "}"; }
     bool update_from_json(const CTMKR_JAVal &) override { return inputs_valid; }
-    bool update_field(string, string value) override { inputs_set++; max_trades = (int)StringToInteger(value); return true; }
-    string get_field_as_string(string) override { return max_trades; }
+    bool update_field(string field, string value) override
+    {
+        inputs_set++;
+        if(field == "max_trades"_s) max_trades = (int)StringToInteger(value); else others[field.s] = value;
+        return true;
+    }
+    string get_field_as_string(string field) override { return field == "max_trades"_s ? string(max_trades) : others[field.s]; }
 };
 class Robot : public CTMKR_RobotBase
 {
@@ -219,6 +233,59 @@ CASE(a_config_change_is_applied_once_and_acknowledged)
     expect_eq(said(*answer, "config_change_results.results.0.field_name"), "\"max_trades\"", "this input");
     expect_eq(said(*answer, "config_change_results.results.0.accepted"), "true", "was accepted");
     expect(server.change.empty(), "the server stops asking");
+}
+CASE(applied_values_are_sent_with_their_types)
+{
+    attach_robot();
+    run(30);
+    server.change = R"({"id":"7","request":[{"field_name":"max_trades","new_value":5},{"field_name":"risk","new_value":0.5},
+        {"field_name":"fridays","new_value":false},{"field_name":"style","new_value":"fast"},
+        {"field_name":"markets","new_value":["london","tokyo"]}],"created_at":"2025-12-21T10:00:30.000Z"})";
+    run(100);
+    const Request answer = terminal.requests.back();
+    expect_eq(said(answer, "config_change_results.status"), "\"all_accepted\"", "the robot takes all five");
+    const char *const values[] = {"5", "0.50000000", "false", "\"fast\"", "[\"london\",\"tokyo\"]"};
+    for(int i = 0; i < 5; i++)
+    {
+        const std::string item = "config_change_results.results." + std::to_string(i) + ".", name = said(answer, item + "field_name");
+        expect_eq(said(answer, item + "applied_value"), values[i], name + " has this value now");
+        expect_eq(said(answer, item + "requested_value"), values[i], "the one that was asked for");
+    }
+}
+CASE(an_applied_value_is_what_the_input_can_hold)   // also when it was asked for in another form
+{
+    attach_robot();
+    run(30);
+    server.change = R"({"id":"7","request":[{"field_name":"max_trades","new_value":5.7},{"field_name":"risk","new_value":"0.5"},
+        {"field_name":"fridays","new_value":"true"},{"field_name":"fridays","new_value":1}],"created_at":"2025-12-21T10:00:30.000Z"})";
+    run(100);
+    const Request answer = terminal.requests.back();
+    const std::string item = "config_change_results.results.";
+    expect(max_trades == 5, "a whole number has no fraction");
+    expect_eq(said(answer, item + "0.applied_value"), "5", "and none is said to be there");
+    expect_eq(said(answer, item + "0.requested_value"), "5.70000000", "though it was asked for");
+    expect_eq(said(answer, item + "1.applied_value"), "0.50000000", "a number is no text");
+    expect_eq(said(answer, item + "2.applied_value"), "true", "a switch is on or off");
+    expect_eq(said(answer, item + "3.applied_value"), "true", "and not 1 or 0");
+}
+class OwnConfig : public Config   // it checks an input that its schema does not name
+{
+public:
+    bool validate_field(string, string, string &) override { return true; }
+};
+class OwnRobot : public CTMKR_RobotBase
+{
+public:
+    OwnRobot() : CTMKR_RobotBase(VERSION, new OwnConfig()) {}
+};
+CASE(an_input_without_a_schema_has_the_value_it_was_asked_to_take)
+{
+    attach<OwnRobot>();
+    run(30);
+    server.change = R"({"id":"7","request":[{"field_name":"lots","new_value":2}],"created_at":"2025-12-21T10:00:30.000Z"})";
+    run(100);
+    expect_eq(said(terminal.requests.back(), "config_change_results.results.0.applied_value"), "2", "as it was asked for");
+    expect(program && server.change.empty(), "and the robot goes on");
 }
 CASE(a_start_that_brings_no_config_change_is_not_answered)   // it says null
 {
