@@ -59,7 +59,7 @@ By inheriting from `CTheMarketRobo_Base`, your MQL4/MQL5 application gains:
 - **Licensing & Telemetry:** Establishes secure JWT sessions and reports live account margin, PnL, and drawdown. It lists no trades unless the server asks for them (since v1.6.0), and then only this robot's own deals and open positions.
 - **Remote Configuration (EA):** Defines local variable schemas that sync directly with the web platform, allowing realtime hot-swapping of parameters without recompiling. Robot config **MUST** follow the [Robot Config Component Schema](docs/schemas/robot_config_component_schema/README.md); the Vendor Portal validates it at submission.
 - **Symbol Control (EA):** Fetches the active pairs allowed by the web interface.
-- **Config change & symbol change support (EA):** Optional. Vendors can enable or disable remote config/symbol change requests. If enabled, the SDK delivers requests to the robot and reports results in the next heartbeat; the vendor implements `IRobotConfig` (and optionally overrides `on_config_changed` / `on_symbol_changed`) only if they need this behavior.
+- **Config change & symbol change support (EA):** Optional. Vendors can enable or disable remote config/symbol change requests. If enabled, the SDK applies each request through the robot's `IRobotConfig` (settings) or asks its symbol gate (symbols), and reports the results in the next heartbeat; override `on_config_changed` / `on_symbol_changed` only to react to a change.
 
 ## Programmer Obligations
 
@@ -77,7 +77,7 @@ Custom Indicators cannot use the built-in `WebRequest()` function (error 4014 on
 | `kernel32.dll` | Error handling (`GetLastError`) |
 | `wininet.dll` | HTTPS requests (`InternetOpenW`, `HttpSendRequestExW`, etc.) |
 
-**Expert Advisors (EAs/Robots) do NOT use any DLLs** — they use the built-in `WebRequest()`.
+**Expert Advisors (EAs/Robots) never call a DLL**: they use the built-in `WebRequest()`. Define `TMKR_NO_WININET` before the include, and the compiled EA does not import one either; without it the terminal reports the EA as needing DLL imports ([details](docs/README.md#eas-with-no-dll-imports-at-all-tmkr_no_wininet-sdk-v141)).
 
 ### Indicator Setup Requirement
 
@@ -85,26 +85,23 @@ To use the SDK in an indicator, the end user must enable **"Allow DLL imports"**
 1. Right-click the indicator on the chart → **Properties** → **Common** tab
 2. Check **"Allow DLL imports"**
 
-If DLL imports are not enabled, HTTP requests from the indicator will fail.
+Without it the indicator cannot connect. MetaTrader 5 does not start it: the Experts log has the terminal's own line, `<program name> DLL loading is not allowed`, and nothing is drawn. On MetaTrader 4 the SDK tells the customer which setting to change (`TMKR-3010`) and takes the indicator off the chart.
 
-## SDK Enable/Disable Toggle (`SDK_ENABLED`)
+## Building Without the SDK (`TMR_SDK_DISABLED`)
 
-The SDK includes a compile-time toggle that lets developers run their robot or indicator **without any SDK functionality**. This is useful for local development, debugging, or distributing standalone versions.
+A robot or indicator can be compiled **without any SDK functionality**. This is useful while you develop and debug your own logic: it needs no API key and no connection. A product distributed through TheMarketRobo is always built with the SDK (see the [Programmer Obligations](docs/PROGRAMMER_OBLIGATIONS.md)).
 
-### How It Works
-
-In `Core/CSDKConstants.mqh`, find:
+Define the switch in your program, before the include:
 
 ```cpp
-#define SDK_ENABLED
+#define TMR_SDK_DISABLED
+#include <themarketrobo/TheMarketRobo_SDK.mqh>
 ```
 
-- **SDK enabled (default):** All SDK features are active — sessions, heartbeats, authentication, DLL imports (indicators).
-- **SDK disabled:** Comment out or delete `#define SDK_ENABLED`. All SDK methods become safe no-ops. `on_init()` returns `INIT_SUCCEEDED` immediately. No network calls, no DLL imports, no API URLs in the binary.
+- **Not defined (default):** all SDK features are active — sessions, heartbeats, authentication, DLL imports (indicators).
+- **Defined:** all SDK methods are safe no-ops, and `on_init()` returns `INIT_SUCCEEDED` immediately. The compiled program makes no network calls, imports no DLL and holds no API address.
 
-### Security
-
-When `SDK_ENABLED` is not defined, the compiled binary contains **zero SDK code** — no DLL references, no API URLs, no dead code. This is a compile-time exclusion, not a runtime check, so there is nothing to decompile or reverse-engineer.
+Leave `Core/CSDKConstants.mqh` as it is: the SDK is on whenever your program does not define the switch. It is decided when the program is compiled, not while it runs. More: [Building without the SDK](docs/README.md#building-without-the-sdk-tmr_sdk_disabled).
 
 ## Log Level (Final Product)
 

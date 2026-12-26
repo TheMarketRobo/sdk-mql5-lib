@@ -6,7 +6,7 @@ This document provides a comprehensive explanation of the `/refresh` endpoint fl
 ## Table of Contents
 1. [Robot Request Data Structure](#robot-request-data-structure)
 2. [Server Processing Flow](#server-processing-flow)
-3. [Authentication Methods](#authentication-methods)
+3. [Authentication Methods](#authentication-methods-comparison)
 4. [Security and Token Validation](#security-and-token-validation)
 5. [Database Operations](#database-operations)
 6. [Response Structure](#response-structure)
@@ -18,7 +18,7 @@ This document provides a comprehensive explanation of the `/refresh` endpoint fl
 
 ### HTTP Request Format
 
-**Endpoint:** `POST {SDK_API_BASE_URL}/robot/refresh`  
+**Endpoint:** `POST {TMKR_API_BASE_URL}/robot/refresh`  
 (e.g. `POST https://api.themarketrobo.com/robot/refresh`)  
 **Content-Type:** `application/json`  
 **Authorization:** `Bearer <current_jwt_token>` (SDK sends the current token in the header and in the body)
@@ -221,79 +221,44 @@ The server updates session record with:
 
 ## Error Scenarios
 
-### 1. Missing Parameters (400)
+What the SDK does with each answer is under [Error Handling Strategy](#error-handling-strategy).
+
+### 1. Missing or Invalid Token, or a Session That Has Ended (403)
 ```json
 {
-  "type": "https://api.themarketrobo.com/problems/validation-error",
-  "title": "Validation Error",
-  "status": 400,
-  "detail": "Either jwt_token or both api_key and session_id are required",
-  "instance": "/api/v1/robots/refresh",
-  "timestamp": "2024-01-15T10:30:00.000Z",
-  "request_id": "req_abc123def456"
+  "message": "Forbidden"
 }
 ```
+The token is checked before the request reaches the refresh itself, so this answer has no other field.
 
-### 2. Invalid JWT Token (400)
+### 2. License Expired (403)
 ```json
 {
-  "type": "https://api.themarketrobo.com/problems/authentication-error",
-  "title": "Authentication Failed",
-  "status": 400,
-  "detail": "Cannot extract session information from JWT or JWT signature invalid",
-  "instance": "/api/v1/robots/refresh",
-  "timestamp": "2024-01-15T10:30:00.000Z",
-  "request_id": "req_abc123def456",
-  "auth_error_code": "INVALID_JWT"
-}
-```
-
-### 3. License Expired (403)
-```json
-{
-  "type": "https://api.themarketrobo.com/problems/authentication-error",
-  "title": "Authentication Failed",
+  "type": "https://themarketrobo.com/problems/TMKR-2005",
+  "title": "License Expired",
   "status": 403,
-  "detail": "Your license has expired",
-  "instance": "/api/v1/robots/refresh",
+  "detail": "License has expired",
+  "instance": "/robot/refresh",
   "timestamp": "2024-01-15T10:30:00.000Z",
   "request_id": "req_abc123def456",
-  "auth_error_code": "LICENSE_EXPIRED",
-  "details": {
-    "expired_at": "2024-01-15T10:30:00Z"
-  }
+  "error_code": "LICENSE_EXPIRED",
+  "code": "TMKR-2005"
 }
 ```
+A license that was switched off is answered in the same way with `LICENSE_INACTIVE` (`TMKR-2006`), and one that does not exist any more with `LICENSE_NOT_FOUND` (`TMKR-2007`, status 404).
 
-### 4. Session Not Found (403)
+### 3. Session Not Found (404)
 ```json
 {
-  "type": "https://api.themarketrobo.com/problems/session-error",
-  "title": "Session Error",
-  "status": 403,
-  "detail": "Session not found or deleted",
-  "instance": "/api/v1/robots/refresh",
+  "type": "https://themarketrobo.com/problems/TMKR-4003",
+  "title": "Session Not Found",
+  "status": 404,
+  "detail": "Session is not active or does not exist",
+  "instance": "/robot/refresh",
   "timestamp": "2024-01-15T10:30:00.000Z",
   "request_id": "req_abc123def456",
-  "session_error_code": "SESSION_NOT_FOUND"
-}
-```
-
-### 5. Session Inactive Too Long (403)
-```json
-{
-  "type": "https://api.themarketrobo.com/problems/session-error",
-  "title": "Session Error",
-  "status": 403,
-  "detail": "Session has been inactive too long for refresh",
-  "instance": "/api/v1/robots/refresh",
-  "timestamp": "2024-01-15T10:30:00.000Z",
-  "request_id": "req_abc123def456",
-  "session_error_code": "SESSION_INACTIVE_TOO_LONG",
-  "details": {
-    "last_heartbeat": "2024-01-15T09:30:00Z",
-    "max_inactive_minutes": 60
-  }
+  "error_code": "SESSION_NOT_FOUND",
+  "code": "TMKR-4003"
 }
 ```
 
@@ -347,80 +312,72 @@ The SDK manages token refresh while preserving heartbeat data integrity:
 - **SDK ↔ Robot**: Transparent token management (robot unaware of refresh)
 
 ### Token Refresh with Data Persistence
-The SDK must handle token refresh while maintaining heartbeat data:
+The SDK refreshes the token and keeps the heartbeat data meanwhile:
 
 **SDK Internal Process:**
 
-1. **Automatic Refresh Trigger with Data Preservation**
-   - Monitor JWT expiration by decoding token payload locally (check `exp` claim)
-   - Trigger refresh when token expires within threshold — **default in SDK is 60 seconds** (`SDK_DEFAULT_TOKEN_REFRESH_THRESHOLD` in CSDKConstants.mqh); configurable via `set_token_refresh_threshold(seconds)` (range 60–3600)
-   - Before refresh, preserve any pending heartbeat data
-   - Prevent multiple simultaneous refresh requests
+1. **Automatic Refresh Trigger**
+   - The token says how long it lives (JWT payload, `exp` and `iat`; else the answer's `expires_in`). The SDK counts that time with the tick counter from the moment the token arrived, so this computer's clock and time zone do not matter
+   - Refresh when less than the threshold is left — **default in SDK is 60 seconds** (`TMKR_DEFAULT_TOKEN_REFRESH_THRESHOLD` in CSDKConstants.mqh); configurable via `set_token_refresh_threshold(seconds)` (range 60–3600). The SDK never refreshes earlier than at half of the token's life, so a longer threshold does not make it refresh more often
+   - A heartbeat that waits for its confirmation is kept
 
 2. **Refresh Request**
-   - Send POST to **`/robot/refresh`** (relative to `SDK_API_BASE_URL`)
+   - Send POST to **`/robot/refresh`** (relative to `TMKR_API_BASE_URL`)
    - Body: `{ "jwt_token": "<current_token>" }`
    - Authorization: `Bearer <current_token>`
 
 3. **Response Processing**
-   - On 200: extract new JWT from response `jwt` field; update internal token storage; fire token refresh event; resume heartbeats with new token (and any cached data)
-   - On failure: fire token refresh event with success=false; SDK may remove EA or stop indicator timer depending on product type
+   - On 200: extract new JWT from response `jwt` field; update internal token storage; fire token refresh event; go on with heartbeats
+   - On anything else: see [Error Handling Strategy](#error-handling-strategy). The token refresh event tells of a new token only, so it is not fired
 
 ### Error Handling Strategy
 
-**Refresh-Specific Error Processing:**
-- **Token Expired**: Normal case, proceed with refresh using fallback method if needed
-- **License Expired**: Stop all operations, notify developer, require restart
-- **Session Not Found**: Session was terminated, require full restart
-- **Rate Limited**: Implement exponential backoff, respect server limits
+**A refresh that fails** (no answer, a server error (5xx), 408, 429, or a 200 without a token):
+- The SDK tries again every 30 seconds, and the journal says so
+- Heartbeats go on, and so does your robot or indicator
+- The SDK gives up 300 seconds after the token's end. The alert says that the connection was lost (`TMKR-4002`), and the product leaves the chart
 
-**Cascading Failure Prevention:**
-- Track refresh attempt frequency to prevent tight loops
-- Implement circuit breaker pattern for persistent failures
-- Gracefully degrade functionality when refresh consistently fails
-- Maintain operation history for debugging purposes
+**A refresh that the server refuses** (any other 4xx):
+- The SDK does not try again: the session ends at once, and the product leaves the chart (`TMKR-6002`)
+- The journal gives the server's reason, for example that the license has expired. The same text is the `shutdown_reason` of `/robot/end`
 
 ### Developer Integration
 
 **Transparent Operation:**
 The refresh process should be completely invisible to developers. The SDK automatically:
-- Checks token expiration before any server communication
+- Checks the token's age at every timer step
 - Refreshes token proactively before expiration
 - Preserves all data during token transitions
-- Handles errors gracefully
+- Tries again when a refresh fails
 
 **Automatic Token Management:**
 The SDK automatically handles:
-- Token expiration checking (by decoding JWT payload locally)
+- Token expiration checking (the payload of the JWT says how long it lives)
 - Proactive refresh before expiration
 - Data preservation during refresh
 - Error recovery and retry logic
 
 ### Retry and Fallback Logic
 
-The SDK uses **JWT-only** refresh. If refresh fails (e.g. session not found, license expired), the SDK does not fall back to api_key + session_id in the current implementation; it handles the error (e.g. triggers termination or removes EA / stops indicator timer).
+The SDK uses **JWT-only** refresh: it does not fall back to api_key + session_id. When it tries again, and when it ends the session, is under [Error Handling Strategy](#error-handling-strategy).
 
 ### Performance Optimization
 
 **Proactive Refresh Strategy:**
-- Refresh tokens before expiration; default threshold **60 seconds** in SDK (`SDK_DEFAULT_TOKEN_REFRESH_THRESHOLD`)
-- After successful refresh, resume heartbeat with new token (and any cached payload)
+- Refresh tokens before expiration; default threshold **60 seconds** in SDK (`TMKR_DEFAULT_TOKEN_REFRESH_THRESHOLD`)
+- After successful refresh, go on with heartbeats
 
 **Memory Management:**
-- Clear old JWT tokens after successful refresh
-- Limit storage of failed refresh attempts
-- Clean up cached data that becomes stale during refresh process
+- The new JWT token replaces the old one
 
 ### Integration with Other Endpoints
 
 **Heartbeat Coordination:**
-- Pause heartbeat timer during token refresh process
-- Resume heartbeat immediately after successful refresh
-- Include refresh status in heartbeat if refresh fails
+- When both are due at the same timer step, the refresh goes first and the heartbeat follows with the new token
+- A refresh that fails does not hold the heartbeats back
+- When the heartbeats fail because the token could not be renewed, the journal gives both reasons
 
-**Order Execution Protection:**
-- Queue trade orders during token refresh process
-- Execute queued orders after successful refresh
-- Reject new orders if refresh fails with permanent error
+**Orders:**
+- The SDK never sends, changes or holds back an order. A refresh does not touch your robot's trading
 
-This comprehensive refresh flow ensures seamless session continuity while maintaining security and performance standards. The dual authentication methods provide flexibility and reliability for different scenarios and failure modes.
+This comprehensive refresh flow ensures seamless session continuity while maintaining security and performance standards.

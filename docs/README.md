@@ -4,7 +4,7 @@
 
 ## Overview
 
-TheMarketRobo SDK is a comprehensive framework for building MQL4/MQL5 **Expert Advisors (EAs)** and **Custom Indicators** with built-in authentication, session management, and real-time configuration updates. The SDK supports both **MetaTrader 4** (build 600+) and **MetaTrader 5** through a single codebase with conditional compilation (`TMR_Platform.mqh`). Both product types are supported through a single base class (`CTheMarketRobo_Base`). Indicator support is included alongside EA support; indicators use the same session and heartbeat flow but do not use remote configuration or symbol change requests. **Config change support and symbol change support are not mandatory** — vendors can enable them only when needed; if disabled (or left unimplemented), the SDK simply ignores incoming change requests. The SDK simplifies development by handling authentication flows, session lifecycle, and event management behind the scenes.
+TheMarketRobo SDK is a comprehensive framework for building MQL4/MQL5 **Expert Advisors (EAs)** and **Custom Indicators** with built-in authentication, session management, and real-time configuration updates. The SDK supports both **MetaTrader 4** (build 600+) and **MetaTrader 5** through a single codebase with conditional compilation (`TMR_Platform.mqh`). Both product types are supported through a single base class (`CTheMarketRobo_Base`). Indicator support is included alongside EA support; indicators use the same session and heartbeat flow but do not use remote configuration or symbol change requests. **Config change support and symbol change support are not mandatory** — vendors can switch each of them off: the SDK then answers a config change with a refusal, so the customer reads why nothing changed, and ignores a symbol change. The SDK simplifies development by handling authentication flows, session lifecycle, and event management behind the scenes.
 
 **Robot configuration schema:** The configuration options you define for your robot **MUST** follow the [Robot Config Component Schema](schemas/robot_config_component_schema/README.md). The Vendor Portal validates your schema (and `default_config`) before allowing submission. See that document and its [examples](schemas/robot_config_component_schema/examples/) for the full contract.
 
@@ -25,12 +25,15 @@ The SDK follows a clean architecture pattern with the following key components:
 ```
 themarketrobo/                    # SDK root (e.g. MQL5/Include/themarketrobo/ or MQL4/Include/themarketrobo/)
 ├── docs/                         # Documentation
-├── Interfaces/                   # Abstract interfaces (IRobotConfig)
+├── Interfaces/                   # Abstract interfaces
+│   ├── IRobotConfig.mqh          # Robot configuration
+│   └── ITMKR_SymbolGate.mqh      # Which symbol changes the strategy can apply
 ├── Core/                         # Core SDK components
-│   ├── CSDKConstants.mqh         # SDK constants and configuration
+│   ├── CSDKConstants.mqh         # SDK version, change list, constants and configuration
+│   ├── CSDKErrorCatalog.generated.mqh # TMKR-#### error codes
 │   ├── CSDKOptions.mqh           # Feature toggles
 │   ├── CSDKContext.mqh           # Main service container
-│   ├── CSessionManager.mqh        # Session lifecycle
+│   ├── CSessionManager.mqh       # Session lifecycle
 │   ├── CHeartbeatManager.mqh     # Heartbeat communication
 │   ├── CTokenManager.mqh         # JWT token management
 │   ├── CConfigurationManager.mqh # Config change handling
@@ -38,17 +41,22 @@ themarketrobo/                    # SDK root (e.g. MQL5/Include/themarketrobo/ o
 ├── Services/                     # External service integrations
 │   ├── Json.mqh                  # JSON parser
 │   ├── CHttpService.mqh          # HTTP client
+│   ├── CWinINetHttpService.mqh   # HTTPS through wininet.dll (indicators)
 │   └── CDataCollectorService.mqh # Data collection
 ├── Models/                       # Data models
-│   ├── CConfigField.mqh         # Config field definition
-│   ├── CConfigSchema.mqh        # Config schema container
+│   ├── CConfigField.mqh          # Config field definition
+│   ├── CConfigSchema.mqh         # Config schema container
 │   ├── CSessionSymbol.mqh        # Symbol data
-│   └── CFinalStats.mqh          # Session statistics
+│   └── CFinalStats.mqh           # Session statistics
 ├── Utils/                        # Utility classes
-│   └── CSDK_Events.mqh          # Event definitions
+│   ├── CSDKLogger.mqh            # Log levels
+│   ├── CSDKUserErrors.mqh        # Alerts and messages for the customer
+│   └── CSDK_Events.mqh           # Event definitions
 ├── TMR_Platform.mqh              # MQL4/MQL5 platform compatibility layer
+├── TMR_AutoWire.mqh              # Macros that write the event handlers for you
+├── TMKR_Compat.mqh               # The older names of classes, functions and constants
 ├── CTheMarketRobo_Base.mqh       # Unified base class (EAs and Indicators)
-├── CTheMarketRobo_Bot_Base.mqh  # Backwards-compat alias for CTheMarketRobo_Base
+├── CTheMarketRobo_Bot_Base.mqh   # Backwards-compat alias for CTheMarketRobo_Base
 └── TheMarketRobo_SDK.mqh         # Main include file
 ```
 
@@ -186,7 +194,7 @@ int OnInit()
     // Optional: Configure SDK features before init
     robot.set_enable_config_change_requests(true);
     robot.set_enable_symbol_change_requests(true);
-    robot.set_token_refresh_threshold(300);  // 5 minutes
+    robot.set_token_refresh_threshold(60);   // 60 seconds before the token ends (the default)
 
     // Initialize with customer-provided inputs
     return robot.on_init(InpApiKey, InpMagicNumber);
@@ -311,7 +319,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
 - **magic_number**: MT4/MT5 magic number for trade identification (Expert Advisors only; indicators omit this)
 
 ### SDK Constants (Hardcoded in SDK)
-- **base_url**: API endpoint (SDK_API_BASE_URL in CSDKConstants.mqh)
+- **base_url**: API endpoint (`TMKR_API_BASE_URL` in `Core/CSDKConstants.mqh`)
 
 ## Feature Configuration
 
@@ -319,9 +327,9 @@ The SDK supports optional features that can be enabled/disabled. **Config change
 
 ```cpp
 // Call BEFORE on_init()
-robot.set_enable_config_change_requests(false);  // Disable config changes
-robot.set_enable_symbol_change_requests(false);  // Disable symbol changes
-robot.set_token_refresh_threshold(600);          // Refresh 10 min before expiry
+robot.set_enable_config_change_requests(false);  // Answer each config change with a refusal
+robot.set_enable_symbol_change_requests(false);  // Ignore symbol changes
+robot.set_token_refresh_threshold(120);          // Refresh 2 min before expiry, at most half of the token's life
 robot.set_log_level(SDK_LOG_ERROR);              // Required for final product (see below)
 ```
 
@@ -339,12 +347,12 @@ The SDK uses MQL4/MQL5 Chart Events for communication (`CHARTEVENT_CUSTOM` and `
 
 | Event ID | Description |
 |----------|-------------|
-| `SDK_EVENT_CONFIG_CHANGED` | Configuration updated from server |
-| `SDK_EVENT_SYMBOL_CHANGED` | Trading symbol status changed |
-| `SDK_EVENT_TERMINATION_START` | Session termination initiated |
-| `SDK_EVENT_TERMINATION_END` | Session termination completed |
-| `SDK_EVENT_TERMINATION_REQUESTED` | Server requested session termination |
-| `SDK_EVENT_TOKEN_REFRESH` | Authentication token refreshed |
+| `TMKR_EVENT_CONFIG_CHANGED` | Configuration updated from server |
+| `TMKR_EVENT_SYMBOL_CHANGED` | Trading symbol status changed |
+| `TMKR_EVENT_TERMINATION_START` | Session termination initiated |
+| `TMKR_EVENT_TERMINATION_END` | Session termination completed |
+| `TMKR_EVENT_TERMINATION_REQUESTED` | Server requested session termination |
+| `TMKR_EVENT_TOKEN_REFRESH` | Authentication token refreshed |
 
 ## API Contract Compliance
 
@@ -398,6 +406,8 @@ CTheMarketRobo_Base(string indicator_version_uuid)   // One argument only; no co
 - `set_token_refresh_threshold(int seconds)` - Set proactive token refresh
 - `set_enable_config_change_requests(bool enable)` - Toggle config changes
 - `set_enable_symbol_change_requests(bool enable)` - Toggle symbol changes
+- `set_symbol_gate(ITMKR_SymbolGate* gate)` - Let your strategy decide which symbol changes it can apply
+- `set_max_heartbeat_failure_intervals(int intervals)` - How many heartbeat intervals without a success end the session
 - `set_log_level(ENUM_SDK_LOG_LEVEL level)` - Set SDK log verbosity. **For final product, must be `SDK_LOG_ERROR`.**
 - `get_log_level()` - Get current log level
 
@@ -447,7 +457,7 @@ CConfigField::create_multiple(key, label, required)
 
 ## Config Change and Symbol Change — Request/Response and Vendor Implementation
 
-**Config change and symbol change support are not mandatory.** Vendors can disable them with `set_enable_config_change_requests(false)` and `set_enable_symbol_change_requests(false)`. If enabled, the SDK delivers the server’s requests and builds the response; the vendor implements the config side (and optionally reacts in callbacks).
+**Config change and symbol change support are not mandatory.** Vendors can disable them with `set_enable_config_change_requests(false)` and `set_enable_symbol_change_requests(false)`. If enabled, the SDK applies the server’s requests and builds the response; the vendor implements the config side, registers a symbol gate if the strategy cannot trade every symbol, and optionally reacts in callbacks. A config change that arrives while config changes are switched off is answered with `all_rejected`; a symbol change that arrives while symbol changes are switched off is ignored.
 
 ### Config change: request → SDK → your config → response
 
@@ -460,7 +470,7 @@ CConfigField::create_multiple(key, label, required)
 ### Symbol change: request → SDK → response
 
 1. **Request:** The server sends a symbol change request: `session_symbols_change_request` with `id` and `request` array of `{ "symbol": "EURUSD", "active_to_trade": true/false }`.
-2. **SDK:** For each item the SDK calls `SymbolSelect(symbol_name, requested_active)`, updates its internal symbol list, and builds a result. It fires a symbol change event so your `on_symbol_changed` is called.
+2. **SDK:** For each item the SDK asks the [symbol gate](API_REFERENCE.md#itmkr_symbolgate-interface) you registered with `set_symbol_gate()` whether your strategy can apply it; without a gate every change is accepted. A symbol that is switched on is also selected in the Market Watch with `SymbolSelect(symbol, true)`. The SDK updates its internal symbol list, builds a result, and fires a symbol change event for each accepted change so your `on_symbol_changed` is called.
 3. **Response:** On the **next** heartbeat the SDK sends the result in `symbols_change_results`.
 4. **Optional:** Override `on_symbol_changed(string event_json)` to react (e.g. close positions when a symbol is disabled). Event JSON contains `symbol` and `active_to_trade`.
 
@@ -468,24 +478,25 @@ CConfigField::create_multiple(key, label, required)
 
 | Who | Responsibility |
 |-----|----------------|
-| SDK | Receive change request, validate (config) or apply (symbol), build results, send in next heartbeat |
+| SDK | Receive change request, validate it (config) or ask the gate (symbol), apply it, build results, send in next heartbeat |
 | You (config) | Implement `update_field()` and `validate_field()` so the SDK can apply config changes |
+| You (symbols) | Implement `ITMKR_SymbolGate` and register it with `set_symbol_gate()` if your strategy cannot trade every symbol a customer may switch on |
 | You (optional) | Override `on_config_changed` / `on_symbol_changed` to react |
 
 ## Security Considerations
 
 1. **API Key Protection**: Never hardcode API keys - use input parameters
-2. **Session Monitoring**: SDK automatically monitors session health
-3. **Automatic Removal**: EA removes itself on authentication failures
+2. **Session Monitoring**: The SDK sends a heartbeat every 60 seconds, and tries again when one fails ([what it does when the connection fails](api/important-notes.md#when-the-connection-fails))
+3. **Automatic Removal**: The product takes itself off the chart when the server refuses it, when the connection stays lost for 180 seconds, and when the server ends its session
 4. **Token Management**: Proactive token refresh before expiration
-5. **SDK Toggle Security**: Use `SDK_ENABLED` (compile-time) to strip all SDK code from standalone builds — zero dead code in the binary
+5. **Builds without the SDK**: `TMR_SDK_DISABLED` compiles a program without the SDK's network code, for your own development ([below](#building-without-the-sdk-tmr_sdk_disabled))
 
 ### Programmer obligations and prohibited conduct
 
-By using this SDK you agree to the [Programmer Obligations and Prohibited Conduct](../PROGRAMMER_OBLIGATIONS.md). In particular:
+By using this SDK you agree to the [Programmer Obligations and Prohibited Conduct](PROGRAMMER_OBLIGATIONS.md). In particular:
 
 - **No vendor or third-party redirects.** You must not include any name, link, or address in the product that redirects the customer to the vendor or any third party. The product must always be identified as **The Market Robo** app with the sole official URL **https://www.themarketrobo.com/**.
-- **No time- or condition-based third-party promotion.** You must not implement any function or behaviour that triggers after a certain time or condition (e.g. alerts or messages) that introduce or promote third parties or other programmers. See [PROGRAMMER_OBLIGATIONS.md](../PROGRAMMER_OBLIGATIONS.md) for the full list of prohibited acts and legal effect.
+- **No time- or condition-based third-party promotion.** You must not implement any function or behaviour that triggers after a certain time or condition (e.g. alerts or messages) that introduce or promote third parties or other programmers. See [PROGRAMMER_OBLIGATIONS.md](PROGRAMMER_OBLIGATIONS.md) for the full list of prohibited acts and legal effect.
 
 ## DLL Usage (Indicators Only)
 
@@ -498,7 +509,7 @@ Custom Indicators in MQL4/MQL5 cannot use the built-in `WebRequest()` function (
 
 These imports are defined in [`Services/CWinINetHttpService.mqh`](../Services/CWinINetHttpService.mqh).
 
-**Expert Advisors (EAs/Robots) do NOT use any DLLs** — they use the built-in MQL4/MQL5 `WebRequest()` function.
+**Expert Advisors (EAs/Robots) never call a DLL**: they use the built-in MQL4/MQL5 `WebRequest()` function. Define `TMKR_NO_WININET`, as the next section shows, and the compiled EA does not import one either.
 
 ### EAs with no DLL imports at all (`TMKR_NO_WININET`, SDK v1.4.1+)
 
@@ -536,62 +547,46 @@ End users must enable **"Allow DLL imports"** in MetaTrader 4 or MetaTrader 5 fo
 1. When attaching the indicator, in the **Common** tab, check **"Allow DLL imports"**
 2. Or: Right-click an already-running indicator → **Properties** → **Common** tab → check **"Allow DLL imports"**
 
-If DLL imports are not enabled, the indicator's HTTP requests will fail silently. The `CWinINetHttpService` logs error details to the Experts tab.
+Without it the indicator cannot connect. MetaTrader 5 does not start it: the Experts log has the terminal's own line, `<program name> DLL loading is not allowed`, and nothing is drawn. On MetaTrader 4 the SDK tells the customer which setting to change (`TMKR-3010`) and takes the indicator off the chart. A request that fails while DLL imports are on is logged as `TMKR-3011`.
 
-### When SDK is Disabled
+## Building Without the SDK (`TMR_SDK_DISABLED`)
 
-When `SDK_ENABLED` is not defined (see below), the `#import "kernel32.dll"` and `#import "wininet.dll"` directives are **completely excluded** from compilation. The compiled binary contains zero DLL references.
+A robot or indicator can be compiled without any SDK functionality. It then runs on its own — no sessions, no heartbeats, no network calls, no DLL imports. This is useful while you develop and debug your own logic: it needs no API key and no connection. A product distributed through TheMarketRobo is always built with the SDK (see the [Programmer Obligations](PROGRAMMER_OBLIGATIONS.md)).
 
-## SDK Enable/Disable Toggle (`SDK_ENABLED`)
+### Usage Example
 
-The SDK provides a compile-time toggle that allows developers to completely disable all SDK functionality. When disabled, the robot or indicator runs independently — no sessions, no heartbeats, no network calls, no DLL imports.
-
-### Location
-
-The toggle is defined at the top of `Core/CSDKConstants.mqh`:
+Define the switch in your program, before the include. The rest of your code stays the same:
 
 ```cpp
-// Comment out this line to disable the SDK entirely:
-#define SDK_ENABLED
+#define TMR_SDK_DISABLED
+#include <themarketrobo/TheMarketRobo_SDK.mqh>
+
+class CMyRobot : public CTheMarketRobo_Base
+{
+public:
+    CMyRobot() : CTheMarketRobo_Base("uuid-here", new CMyRobotConfig()) {}
+    virtual void on_tick() override { /* your logic runs in both builds */ }
+};
 ```
+
+Remove the define, and the SDK is back. Leave `Core/CSDKConstants.mqh` as it is: it defines `TMKR_SDK_ENABLED` by itself whenever your program does not define the switch. The one thing that needs a guard of yours is code that uses `m_sdk_context`, a member that exists only with the SDK: put it between `#ifdef TMKR_SDK_ENABLED` and `#endif`.
 
 ### Behavior
 
 | State | Description |
 |-------|-------------|
-| **`SDK_ENABLED` defined** (default) | Full SDK: sessions, heartbeats, JWT auth, config/symbol management, DLL imports (indicators) |
-| **`SDK_ENABLED` not defined** | Stub mode: `on_init()` returns `INIT_SUCCEEDED` immediately, all other SDK methods are no-ops, your trading/indicator logic runs normally |
+| **`TMR_SDK_DISABLED` not defined** (default) | Full SDK: sessions, heartbeats, JWT auth, config/symbol management, DLL imports (indicators) |
+| **`TMR_SDK_DISABLED` defined** | Stub mode: `on_init()` returns `INIT_SUCCEEDED` immediately, all other SDK methods are no-ops, your trading/indicator logic runs normally |
 
-### What Happens When Disabled
+### What Happens When It Is Defined
 
-- `on_init(api_key, magic_number)` / `on_init(api_key)` → prints "SDK disabled — running in standalone mode" and returns `INIT_SUCCEEDED`
+- `on_init(api_key, magic_number)` / `on_init(api_key)` → returns `INIT_SUCCEEDED`; at the info log level it also prints `SDK Info: TMR_SDK_DISABLED is defined — running in standalone mode.`
 - `on_deinit()`, `on_timer()`, `on_chart_event()` → no-ops
 - `on_tick()`, `on_calculate()` → your overridden logic executes normally
-- No `CSDKContext`, `CSessionManager`, `CTokenManager`, etc. are instantiated
-- No `#import` DLL directives are compiled
-- No HTTP requests of any kind are made
+- `CSDKContext`, `CSessionManager`, `CTokenManager` and the HTTP services are not compiled; the configuration, JSON and logging classes are, so that your code compiles in both builds
+- The compiled program imports no DLL, makes no HTTP request and holds no API address
 
-### Usage Example
-
-```cpp
-// To disable SDK: open Core/CSDKConstants.mqh and comment out:
-// #define SDK_ENABLED
-
-// Your code remains EXACTLY the same — no changes needed:
-class CMyRobot : public CTheMarketRobo_Base
-{
-public:
-    CMyRobot() : CTheMarketRobo_Base("uuid-here", new CMyRobotConfig()) {}
-    virtual void on_tick() override { /* your logic runs regardless */ }
-};
-```
-
-### Security
-
-This is a **compile-time** exclusion, not a runtime boolean. When `SDK_ENABLED` is not defined:
-- The MQL4/MQL5 compiler strips all SDK code from the binary
-- No API URLs, DLL references, or authentication logic exist in the compiled `.ex4`/`.ex5` file
-- There is nothing to reverse-engineer or decompile
+This is decided when the program is compiled, not while it runs.
 
 ## MQL4 Platform Notes
 
@@ -608,6 +603,7 @@ The SDK supports both MetaTrader 4 (build 600+) and MetaTrader 5 from a single c
 ### MQL4 limitations (handled gracefully)
 
 > For a complete reference on MQL4/MQL5 platform differences, sentinel values, and the indicator security model, see **[MQL4 Cross-Platform & Indicator Security](MQL4_CROSS_PLATFORM.md)**.
+
 | Feature | MQL4 Behavior |
 |---------|--------------|
 | **Indicator self-removal** | MQL4 has `ChartIndicatorDelete()` but restricts chart operations to EAs/scripts. The SDK uses 3-layer secure termination: (1) tries `ChartIndicatorDelete` (works for self-deletion on many MT4 builds), (2) functional death — hides all draws and blocks calculation, (3) persistent kill file — blocks restart on timeframe change. |
@@ -642,5 +638,5 @@ For additional support:
 ---
 
 *Last updated: 2026*
-*SDK Version: 1.00 (MQL4/MQL5)*
+*SDK version: `TMKR_SDK_VERSION` in [`Core/CSDKConstants.mqh`](../Core/CSDKConstants.mqh), with the change list above it*
 

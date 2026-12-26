@@ -6,20 +6,19 @@ This document provides a comprehensive explanation of the `/end` endpoint flow f
 ## Table of Contents
 1. [Robot Request Data Structure](#robot-request-data-structure)
 2. [Server Processing Flow](#server-processing-flow)
-3. [Session Termination Logic](#session-termination-logic)
-4. [Security and Authentication](#security-and-authentication)
-5. [Database Operations](#database-operations)
-6. [Response Structure](#response-structure)
-7. [Error Scenarios](#error-scenarios)
-8. [Cleanup Operations](#cleanup-operations)
-9. [Monitoring and Logging](#monitoring-and-logging)
-10. [SDK Process for Robot](#sdk-process-for-robot)
+3. [Security and Authentication](#security-and-authentication)
+4. [Database Operations](#database-operations)
+5. [Response Structure](#response-structure)
+6. [Error Scenarios](#error-scenarios)
+7. [Cleanup Operations](#cleanup-operations)
+8. [Monitoring and Logging](#monitoring-and-logging)
+9. [SDK Process for Robot](#sdk-process-for-robot)
 
 ## Robot Request Data Structure
 
 ### HTTP Request Format
 
-**Endpoint:** `POST {SDK_API_BASE_URL}/robot/end`  
+**Endpoint:** `POST {TMKR_API_BASE_URL}/robot/end`  
 (e.g. `POST https://api.themarketrobo.com/robot/end`)  
 **Authorization:** `Bearer <jwt_token>`  
 **Content-Type:** `application/json`
@@ -53,12 +52,15 @@ the readable detail in `final_stats.shutdown_reason`. SDK ≤ 1.4.4 sent that de
 
 | How the session ended | `reason` | `shutdown_reason` |
 |---|---|---|
-| `OnDeinit`: removed from the chart, recompiled, chart closed or changed, inputs edited, account switched, template applied | `user_request` | `EA Shutdown: reason <code>` (`Indicator …` for an indicator) |
+| `OnDeinit`: removed from the chart, recompiled, chart closed or changed, inputs edited, account switched, template applied | `user_request` | `EA Shutdown: reason <code>` (`Indicator …` for an indicator). An indicator that is loaded again on its chart (another symbol or timeframe, other inputs, a recompile, a template) goes on in its session instead |
 | `OnDeinit`: the program removed itself (`REASON_PROGRAM`) or the terminal closed (`REASON_CLOSE`) | `normal_shutdown` | the same |
 | `OnDeinit` after a failed `OnInit` (`REASON_INITFAILED`) | `error_shutdown` | the same |
 | The heartbeat answered `termination_requested` (a person asked the platform) | `user_request` | the server's `termination_reason` |
-| Heartbeats failed past the allowed number of intervals | `error_shutdown` | `Connection lost: …` |
-| Vendor code calling `terminate("<text>")` (SDK ≤ 1.4.4's form) | `normal_shutdown` | the text |
+| No heartbeat succeeded for the allowed number of intervals, or the token could not be renewed in time | `error_shutdown` | `Connection lost: …` |
+| The server refused to renew the token | `error_shutdown` | `The server refused to renew the session token (HTTP <status>): <the server's reason>` |
+| A robot cannot use the settings that the start's answer gives it | `error_shutdown` | `Initial configuration from the server failed validation` |
+| An indicator that was loaded again cannot go on in the session it had saved | `normal_shutdown` | `Loaded again after the session token had expired`, `… in a new session`, `… with another API key` or `… on another trading account`; every number is 0 |
+| Vendor code calling `m_sdk_context.terminate("<text>")` | `normal_shutdown` | the text |
 
 **`final_stats`** is a `CTMKR_FinalStats` (`Models/CFinalStats.mqh`, `to_json()`), filled at the end by
 `CTMKR_DataCollectorService::collect_session_stats()` from the session's own trades: those carrying
@@ -187,11 +189,11 @@ The server inserts termination event into `session_events` table with:
   "status": "success",
   "message": "Session terminated successfully",
   "terminated_at": "2024-01-15T14:30:00.000Z",
-  "session_duration": {
-    "minutes": 480,
-    "formatted": "8h 0m"
-  },
-  "cleanup_status": "completed"
+  "session_duration_seconds": 28800,
+  "cleanup_status": {
+    "database": "updated",
+    "cache": "cleaned"
+  }
 }
 ```
 
@@ -203,104 +205,36 @@ The server inserts termination event into `session_events` table with:
 - **`terminated_at`**: Session termination timestamp in ISO 8601 format
 
 #### Optional Fields
-- **`session_duration`**: Session duration information
-  - `minutes`: Total duration in minutes
-  - `formatted`: Human-readable duration string
-- **`cleanup_status`**: Status of cleanup operations (`completed`, `partial`, `failed`)
+- **`session_duration_seconds`**: Session duration in seconds
+- **`cleanup_status`**: Status of cleanup operations: `database` (`updated`) and `cache` (`cleaned` or `failed`)
+- **`final_summary`**: `final_balance`, `final_equity` and `total_profit`, when the server knows them
+
+The SDK reads only the status code: 200 means that the session has ended.
 
 ## Error Scenarios
 
-### 1. Missing Authorization (401)
+What the SDK does when the end fails is under [Error Handling During Termination](#error-handling-during-termination).
+
+### 1. Missing or Invalid Token, or a Session That Has Already Ended (403)
 ```json
 {
-  "type": "https://api.themarketrobo.com/problems/authentication-error",
-  "title": "Authentication Failed",
-  "status": 401,
-  "detail": "Authorization header missing or malformed",
-  "instance": "/api/v1/robots/end",
-  "timestamp": "2024-01-15T10:30:00.000Z",
-  "request_id": "req_abc123def456",
-  "auth_error_code": "AUTH_MISSING"
+  "message": "Forbidden"
 }
 ```
+The token is checked before the request reaches the end itself, so this answer has no other field.
 
-### 2. Invalid JWT Token (401)
+### 2. Server Error (500)
 ```json
 {
-  "type": "https://api.themarketrobo.com/problems/authentication-error",
-  "title": "Authentication Failed",
-  "status": 401,
-  "detail": "JWT token signature is invalid",
-  "instance": "/api/v1/robots/end",
+  "type": "https://themarketrobo.com/problems/TMKR-9001",
+  "title": "Internal Server Error",
+  "status": 500,
+  "detail": "Internal server error",
+  "instance": "/robot/end",
   "timestamp": "2024-01-15T10:30:00.000Z",
   "request_id": "req_abc123def456",
-  "auth_error_code": "TOKEN_INVALID"
-}
-```
-
-### 3. JWT Token Too Old (401)
-```json
-{
-  "type": "https://api.themarketrobo.com/problems/authentication-error",
-  "title": "Authentication Failed",
-  "status": 401,
-  "detail": "JWT token expired beyond grace period for termination",
-  "instance": "/api/v1/robots/end",
-  "timestamp": "2024-01-15T10:30:00.000Z",
-  "request_id": "req_abc123def456",
-  "auth_error_code": "TOKEN_TOO_OLD",
-  "details": {
-    "grace_period_minutes": 5,
-    "expired_minutes_ago": 10
-  }
-}
-```
-
-### 4. License Expired (403)
-```json
-{
-  "type": "https://api.themarketrobo.com/problems/authentication-error",
-  "title": "Authentication Failed",
-  "status": 403,
-  "detail": "License has expired - termination allowed but limited",
-  "instance": "/api/v1/robots/end",
-  "timestamp": "2024-01-15T10:30:00.000Z",
-  "request_id": "req_abc123def456",
-  "auth_error_code": "LICENSE_EXPIRED",
-  "details": {
-    "expired_at": "2024-01-15T10:30:00Z"
-  }
-}
-```
-
-### 5. Session Not Found (404)
-```json
-{
-  "type": "https://api.themarketrobo.com/problems/session-error",
-  "title": "Session Error",
-  "status": 404,
-  "detail": "Session not found or already deleted",
-  "instance": "/api/v1/robots/end",
-  "timestamp": "2024-01-15T10:30:00.000Z",
-  "request_id": "req_abc123def456",
-  "session_error_code": "SESSION_NOT_FOUND"
-}
-```
-
-### 6. Session Already Inactive (409)
-```json
-{
-  "type": "https://api.themarketrobo.com/problems/session-error",
-  "title": "Session Error",
-  "status": 409,
-  "detail": "Session is already inactive",
-  "instance": "/api/v1/robots/end",
-  "timestamp": "2024-01-15T10:30:00.000Z",
-  "request_id": "req_abc123def456",
-  "session_error_code": "SESSION_ALREADY_INACTIVE",
-  "details": {
-    "terminated_at": "2024-01-15T10:25:00Z"
-  }
+  "error_code": "INTERNAL_ERROR",
+  "code": "TMKR-9001"
 }
 ```
 
@@ -356,61 +290,56 @@ The SDK coordinates termination across all communication layers:
 - **Internal SDK**: Pending data resolution and resource cleanup
 
 ### Session Termination with Data Resolution
-The SDK must resolve all pending configuration/symbol changes before termination:
-
 **SDK Internal Process:**
 
 1. **Termination Triggers**
    - **Manual**: Developer or user stops EA/Indicator (OnDeinit)
-   - **Automatic**: Server sends `termination_requested` in heartbeat response; SDK fires termination event then calls `terminate(TMKR_END_USER_REQUEST, <server reason>)` and sends `/robot/end`
-   - **Graceful**: `CTMKR_Context::terminate(reason, detail)` fills the final stats and calls `end_session(reason, final_stats)` on `CSessionManager`
+   - **Automatic**: Server sends `termination_requested` in heartbeat response; SDK calls `terminate(TMKR_END_USER_REQUEST, <server reason>)`, which sends `/robot/end`, and fires the termination requested event
+   - **Connection lost or token refused**: see [Error Recovery Strategy](robot-heartbeat-endpoint-flow.md#error-recovery-strategy) of the heartbeat and [Error Handling Strategy](robot-refresh-endpoint-flow.md#error-handling-strategy) of the refresh
+   - **Your own code**: `m_sdk_context.terminate("<text>")` in your class ends the session, and the product leaves the chart
+   - **Saved session** (Indicators): an indicator that is loaded again and cannot go on in the session it had saved ends it
+   - In each case but the last, `CTMKR_Context::terminate(reason, detail)` fills the final stats and calls `end_session(reason, final_stats)` on `CTMKR_SessionManager`
 
 2. **Pre-Termination**
    - SDK fires **termination start event** (`TMKRFireTerminationStartEvent`) before sending the request
 
 3. **End Request**
    - Build payload: **reason** (one of the contract's six values) and **final_stats** (CFinalStats: total_trades, winning_trades, losing_trades, total_pnl, max_drawdown, session_duration_minutes, last_error, shutdown_reason); no session_id
-   - POST to **`/robot/end`** (relative to `SDK_API_BASE_URL`) with Bearer token
+   - POST to **`/robot/end`** (relative to `TMKR_API_BASE_URL`) with Bearer token
 
 4. **Post-Response**
-   - On success: mark session inactive; fire **termination end event** (`TMKRFireTerminationEndEvent`); clear SDK state
-   - On failure: log error; still mark session inactive locally
+   - On success: mark session inactive
+   - On failure: log error; the session stays open in the SDK, so that its end can be sent again
+   - In both cases: fire **termination end event** (`TMKRFireTerminationEndEvent`), whose `success` says which of the two it was
 
 ### Error Handling During Termination
 
-**Token Issues:**
-- **Expired Token**: Proceed with termination (server allows 5-minute grace period)
-- **Invalid Token**: Log error but continue with local cleanup
-- **No Token**: Skip server notification, perform local cleanup only
+**The end fails** (no answer, or any answer but 200):
+- The journal says why
+- The SDK sends the end a second time, with the same reason, when the program is unloaded. The product leaves the chart whatever the server answers
+- When that fails too, the server ends the session by itself after a while without heartbeats. Until then the session counts for the license
 
-**Network Issues:**
-- **Connection Failure**: Retry termination request 3 times with increasing delays
-- **Timeout**: Complete local cleanup, log failed server notification
-- **Server Error**: Log error, ensure local resources are cleaned up
-
-**Server Rejection:**
-- **Session Not Found**: Consider termination successful (already cleaned up)
-- **Session Already Inactive**: Log warning but consider successful
-- **Authentication Failed**: Complete local cleanup anyway
+**The end of an indicator's saved session:**
+- It is sent once, and only while the server still takes the saved token
 
 ### Developer Integration
 
 **Manual Termination:**
-Developers can request termination with a reason. The SDK handles:
-- Data resolution
+Call `m_sdk_context.terminate("<text>")` in your class: the text is the reason the customer and the server read. The SDK handles:
 - Final statistics collection
 - Server notification
-- Local cleanup
+- Taking the product off the chart, at its next step (about a second later at most)
 
 **Automatic Termination:**
 The SDK automatically terminates in these scenarios:
-- License expiration detected
-- Critical authentication failures
-- Unrecoverable network errors
-- MetaTrader terminal shutdown
+- The server asks for it in a heartbeat's answer
+- The server refuses to renew the token, for example because the license has expired
+- No heartbeat has succeeded for three intervals, or the token could not be renewed in time
+- A robot cannot use the settings that the start's answer gives it
+- The program is taken off the chart, or the MetaTrader terminal closes
 
 **Termination Status Feedback:**  
-The SDK fires chart events for termination progress: **SDK_EVENT_TERMINATION_START** (before sending end request) and **SDK_EVENT_TERMINATION_END** (after response). For server-requested termination it fires **SDK_EVENT_TERMINATION_REQUESTED** with reason in sparam (JSON); the base class then calls `on_termination_requested()` and for EAs calls `ExpertRemove()`, for Indicators stops the timer and alerts the user.
+The SDK fires chart events for termination progress: **TMKR_EVENT_TERMINATION_START** (before sending end request) and **TMKR_EVENT_TERMINATION_END** (after response). For server-requested termination it also fires **TMKR_EVENT_TERMINATION_REQUESTED** with reason in sparam (JSON), and the base class calls `on_termination_requested()`. The SDK then takes the product off the chart: an EA with `ExpertRemove()`; an Indicator removes itself, and where the terminal does not allow that it stops in place.
 
 ### Final Statistics Collection
 
@@ -428,32 +357,15 @@ and counts what the session closed — see Request Body Structure above.
 
 ### Resource Cleanup
 
-**Memory Management:**
-- Free all allocated memory structures
-- Clear cached data and temporary files
-- Release network connections
-- Stop all timers and background tasks
+When the program is unloaded, the SDK stops its timer and frees its objects.
 
-**Persistence:**
-- Save important session data to local files
-- Export final statistics for analysis
-- Store termination logs for debugging
-- Clear sensitive data (tokens, keys)
+**Files** (Indicators only; a Robot's session leaves none):
+- An indicator that is loaded again on its chart saves its session, and the next copy reads the file and deletes it
+- An indicator that could not remove itself from the chart leaves a file that keeps it from starting again when the chart's symbol or timeframe changes. Removing it by hand deletes the file
 
 ### Recovery Scenarios
 
-**Incomplete Termination:**
-If termination process is interrupted:
-- SDK should detect incomplete termination on next startup
-- Attempt to send delayed termination notification
-- Clean up any remaining resources
-- Log the recovery process for analysis
-
-**Crash Recovery:**
-If EA/Indicator crashes during termination:
-- Next startup should check for incomplete sessions
-- Send "crash_recovery" termination notification to server
-- Perform cleanup of any remaining resources
+The SDK does not look for the last run's session when a Robot starts: each start is a new session. After a crash of the terminal the last session is still open at the server, which ends it by itself after a while without heartbeats. When the license has no other session free, the start waits for that: see [All Sessions in Use](robot-start-endpoint-flow.md#all-sessions-in-use).
 
 ## Performance Considerations
 
@@ -466,10 +378,5 @@ If EA/Indicator crashes during termination:
 - Efficient cleanup of multiple sessions
 - Batch database updates
 - Batch cache cleanup
-
-### Connection Management
-- Handle termination with retry logic
-- Exponential backoff for retry attempts
-- Graceful degradation on persistent failures
 
 This comprehensive termination flow ensures clean session closure, proper resource cleanup, and accurate final statistics collection while maintaining security and reliability standards.
