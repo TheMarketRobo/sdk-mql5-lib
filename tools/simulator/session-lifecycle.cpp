@@ -855,8 +855,21 @@ CASE(a_saved_session_whose_token_has_ended_makes_room_for_a_new_one)
 }
 CASE(a_saved_session_of_another_key_makes_room_for_a_new_one)
 {
-    saved_session_makes_room(REASON_PARAMETERS, 0, "test-api-key-2");   // the customer gives it the licence's new key
+    // The saved file's name has the first 8 characters of the key, and these two have the same
+    saved_session_makes_room(REASON_PARAMETERS, 0, "test-api-key-2");
     expect_eq(said("/robot/end", "final_stats.shutdown_reason"), "\"Loaded again with another API key\"", "for this reason");
+}
+CASE(an_indicator_with_a_new_key_runs_once_there_is_room)
+{
+    attach_indicator();
+    run(90);
+    detach(REASON_PARAMETERS);
+    attach_indicator("new-api-key");   // it does not know of the session that the other key opened
+    run(270);
+    server.active = false;   // the server has ended the silent session by itself
+    run(60);
+    expect(program && program->get_start_refusal() == TMKR_START_OK && server.active, "the indicator is in a session of its own");
+    expect(terminal.alerts.size() <= 1, "the customer was told at most once that it waits");
 }
 CASE(a_saved_session_whose_end_does_not_arrive_is_waited_for)
 {
