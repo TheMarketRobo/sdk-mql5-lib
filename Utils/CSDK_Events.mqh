@@ -8,8 +8,8 @@
 #property link      "https://themarketrobo.com"
 #property version   "1.00"
 
-#ifndef CSDK_EVENTS_MQH
-#define CSDK_EVENTS_MQH
+#ifndef TMKR_CSDK_EVENTS_MQH
+#define TMKR_CSDK_EVENTS_MQH
 
 #include "../Services/Json.mqh"
 
@@ -127,7 +127,7 @@ struct STMKR_TokenRefreshEvent
  * @param chart_id Chart ID (0 for current chart)
  * @param event_data The configuration change event data
  */
-void Fire_Config_Change_Event(long chart_id, const STMKR_ConfigChangeEvent &event_data)
+void TMKRFireConfigChangeEvent(long chart_id, const STMKR_ConfigChangeEvent &event_data)
 {
     STMKR_ConfigChangeEvent temp_event;
     temp_event.field_name = event_data.field_name;
@@ -141,7 +141,7 @@ void Fire_Config_Change_Event(long chart_id, const STMKR_ConfigChangeEvent &even
  * @param chart_id Chart ID (0 for current chart)
  * @param event_data The symbol change event data
  */
-void Fire_Symbol_Change_Event(long chart_id, const STMKR_SymbolChangeEvent &event_data)
+void TMKRFireSymbolChangeEvent(long chart_id, const STMKR_SymbolChangeEvent &event_data)
 {
     STMKR_SymbolChangeEvent temp_event;
     temp_event.symbol = event_data.symbol;
@@ -154,7 +154,7 @@ void Fire_Symbol_Change_Event(long chart_id, const STMKR_SymbolChangeEvent &even
  * @param chart_id Chart ID (0 for current chart)
  * @param event_data The termination event data
  */
-void Fire_Termination_Start_Event(long chart_id, const STMKR_TerminationEvent &event_data)
+void TMKRFireTerminationStartEvent(long chart_id, const STMKR_TerminationEvent &event_data)
 {
     STMKR_TerminationEvent temp_event;
     temp_event.reason = event_data.reason;
@@ -169,7 +169,7 @@ void Fire_Termination_Start_Event(long chart_id, const STMKR_TerminationEvent &e
  * @param chart_id Chart ID (0 for current chart)
  * @param event_data The termination event data
  */
-void Fire_Termination_End_Event(long chart_id, const STMKR_TerminationEvent &event_data)
+void TMKRFireTerminationEndEvent(long chart_id, const STMKR_TerminationEvent &event_data)
 {
     STMKR_TerminationEvent temp_event;
     temp_event.reason = event_data.reason;
@@ -184,7 +184,7 @@ void Fire_Termination_End_Event(long chart_id, const STMKR_TerminationEvent &eve
  * @param chart_id Chart ID (0 for current chart)
  * @param event_data The token refresh event data
  */
-void Fire_Token_Refresh_Event(long chart_id, const STMKR_TokenRefreshEvent &event_data)
+void TMKRFireTokenRefreshEvent(long chart_id, const STMKR_TokenRefreshEvent &event_data)
 {
     STMKR_TokenRefreshEvent temp_event;
     temp_event.success = event_data.success;
@@ -197,10 +197,10 @@ void Fire_Token_Refresh_Event(long chart_id, const STMKR_TokenRefreshEvent &even
  * @param chart_id Chart ID (0 for current chart)
  * @param event_json JSON string with termination details ({"reason": "..."})
  */
-void Fire_Termination_Requested_Event(long chart_id, string event_json)
+void TMKRFireTerminationRequestedEvent(long chart_id, string event_json)
 {
     EventChartCustom(chart_id, TMKR_EVENT_TERMINATION_REQUESTED - CHARTEVENT_CUSTOM, 0, 0, event_json);
 }
 
-#endif // CSDK_EVENTS_MQH
+#endif // TMKR_CSDK_EVENTS_MQH
 //+------------------------------------------------------------------+

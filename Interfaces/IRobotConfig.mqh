@@ -4,8 +4,8 @@
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-#ifndef IROBOT_CONFIG_MQH
-#define IROBOT_CONFIG_MQH
+#ifndef TMKR_IROBOT_CONFIG_MQH
+#define TMKR_IROBOT_CONFIG_MQH
 
 #property copyright "Copyright 2025, TMKR Global, LLC"
 #property link      "https://themarketrobo.com"

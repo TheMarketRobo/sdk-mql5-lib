@@ -4,8 +4,8 @@
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-#ifndef CSDK_CONSTANTS_MQH
-#define CSDK_CONSTANTS_MQH
+#ifndef TMKR_CSDK_CONSTANTS_MQH
+#define TMKR_CSDK_CONSTANTS_MQH
 
 //+------------------------------------------------------------------+
 //| SDK Master Toggle                                                  |
@@ -441,6 +441,7 @@
 #define TMKR_ERROR_SYMBOL_NOT_FOUND      "SYMBOL_NOT_FOUND"
 #define TMKR_ERROR_SYMBOL_UNAVAILABLE    "SYMBOL_UNAVAILABLE"
 #define TMKR_ERROR_TRADING_DISABLED      "TRADING_DISABLED"
+#define TMKR_ERROR_SYMBOL_NOT_TRADED     "SYMBOL_NOT_TRADED"
 
 //+------------------------------------------------------------------+
 //| Change Result Status Values                                       |

@@ -4,8 +4,8 @@
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-#ifndef CHEARTBEAT_MANAGER_MQH
-#define CHEARTBEAT_MANAGER_MQH
+#ifndef TMKR_CHEARTBEAT_MANAGER_MQH
+#define TMKR_CHEARTBEAT_MANAGER_MQH
 
 #include <Object.mqh>
 #include "../Services/Json.mqh"
@@ -402,7 +402,7 @@ void CTMKR_HeartbeatManager::process_heartbeat_response(const CTMKR_JAVal &respo
             event_json.Add("reason", reason_val);
             
             string event_str = event_json.to_string();
-            Fire_Termination_Requested_Event(0, event_str);
+            TMKRFireTerminationRequestedEvent(0, event_str);
             
             // Also terminate the SDK session. A termination request is always a person's
             // act on the platform (its row needs a human actor), so the reason is

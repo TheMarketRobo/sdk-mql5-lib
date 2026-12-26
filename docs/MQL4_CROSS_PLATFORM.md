@@ -141,7 +141,7 @@ The indicator's deinit/reinit cycle fires on timeframe changes (`REASON_CHARTCHA
 Customer App → POST /sessions/{id}/terminate
   → Backend writes termination request to cache
     → SDK's next heartbeat gets status: "termination_requested"
-      → CHeartbeatManager fires Fire_Termination_Requested_Event()
+      → CHeartbeatManager fires TMKRFireTerminationRequestedEvent()
         → CTheMarketRobo_Base::handle_termination_requested_event()
           → For EAs: Alert + ExpertRemove()
           → For Indicators: remove_indicator_from_chart()

@@ -8,8 +8,8 @@
 #property link      "https://themarketrobo.com"
 #property version   "1.00"
 
-#ifndef CSDK_LOGGER_MQH
-#define CSDK_LOGGER_MQH
+#ifndef TMKR_CSDK_LOGGER_MQH
+#define TMKR_CSDK_LOGGER_MQH
 
 #include "../Core/CSDKConstants.mqh"
 

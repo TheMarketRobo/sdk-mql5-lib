@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/test-sdk-identity.sh — what a robot says about itself, read from the source (SDK v1.5.0).
 #
-# Three behaviours, each a structural read of the headers (no MQL compiler or terminal runs on
+# Four behaviours, each a structural read of the headers (no MQL compiler or terminal runs on
 # a laptop or a CI runner):
 #   1. One version. TMKR_SDK_VERSION is defined once, and it is the only place the version is
 #      written: no string literal in Services/ carries a version-shaped number (until v1.5.0 the
@@ -14,6 +14,9 @@
 #      sdk-error-codes test applies to start_session: no member call straight off a lookup).
 #   3. Quiet by default. The SDK's own log level starts at TMKR_LOG_ERROR, and nothing in the
 #      SDK raises it: full verbosity is a developer's opt-in.
+#   4. Every name is the SDK's own. A product includes the headers as text, so their macros, functions,
+#      variables and types share one namespace with the product's. Each begins as an SDK name does
+#      (TMKR, TMR_, SDK, …), or is on the list below with its reason.
 #
 # The wrapper's tools/gate-sdk-version-consistency.sh (a required CI job there) checks the
 # first half of 1 again, from the other side of the gitlink.
@@ -156,6 +159,63 @@ check(re.search(r"ENUM_TMKR_LOG_LEVEL\s+g_sdk_log_level\s*=\s*TMKR_LOG_ERROR\s*;
 raisers = [str(p) for p in sources
            if re.search(r"(TMKRSetLogLevel|SDKSetLogLevel)\(\s*(TMKR|SDK)_LOG_(ALL|INFO|WARNING)\b", code(p))]
 check(raisers == [], f"nothing in the SDK raises the level on a product's behalf ({raisers})")
+
+print("4. every name is the SDK's own")
+OWN = re.compile(r"TMKR|TMR_|Tmr|SDK|C?THEMARKETROBO_|[CIS]TMKR_|ENUM_TMKR_|g_(tmkr|tmr|sdk)_")
+KEPT = {
+    "CSDK_ERROR_CATALOG_GENERATED_MQH": "the generator of that file writes it, in the backend's repository",
+    "GetUserFriendlyErrorMessage": "a test in the backend's repository reads it by name",
+    "GetUserFriendlyHTTPMessage": "a test in the backend's repository reads it by name",
+    "GetCodeForMqlError": "a test in the backend's repository reads it by name",
+    "GetCodeForHTTPStatus": "a test in the backend's repository reads it by name",
+}
+
+
+def names(path):
+    """Every name the header adds to a product, as (line, kind, name): its macros and, outside every
+    body, its functions, variables and types. Not the members of an enum: products use them by name."""
+    found, outside, rest, imported = [], [], False, False
+    for ln, line in enumerate(re.sub(r'"(\\.|[^"\\\n])*"|\'(\\.|[^\'\\\n])*\'', "0", code(path)).split("\n"), 1):
+        if rest or re.match(r"\s*#", line):   # a directive goes on after a line that ends in a backslash
+            m = None if rest else re.match(r"\s*#\s*(define|import)\b\s*(\w*)", line)
+            if m and m.group(1) == "define":
+                found.append((ln, "macro", m.group(2)))
+            elif m:
+                imported = line.strip() != "#import"
+            rest = line.rstrip().endswith("\\")
+        elif not imported:                     # between #import "x.dll" and #import stand the DLL's names
+            outside += [(c, ln) for c in line + "\n"]
+    text, lines, depth = "", [], 0
+    for c, ln in outside:                      # a body becomes {}, so each statement ends with ; or {}
+        depth -= c == "}"
+        if depth == 0:
+            text += c
+            lines.append(ln)
+        depth += c == "{"
+    for m in re.finditer(r"[^;}]+", text):
+        part = m.group().split("{")[0].split("=")[0]
+        n = (re.match(r"\s*(class|struct|enum|interface)\s+(\w+)", part)
+             or re.match(r"\s*(?:\w+[\s*&]+)+()(\w+)\s*(?:[(\[]|$)", part))
+        if n:
+            kind = n.group(1) or ("function" if "(" in part else "variable")
+            found.append((lines[m.start() + n.start(2)], kind, n.group(2)))
+    return found
+
+
+everything = [(str(p), *found) for p in sources for found in names(p)]
+kinds = {kind: sum(1 for row in everything if row[2] == kind) for kind in ("macro", "function", "variable", "class")}
+check(kinds["macro"] > 150 and kinds["function"] > 40 and kinds["variable"] >= 1 and kinds["class"] > 20,
+      f"the headers' names are read ({kinds})")
+others = [f"{path}:{ln} {name}" for path, ln, kind, name in everything
+          if not OWN.match(name) and name not in KEPT
+          and path != "TMKR_Compat.mqh"        # the old names, each another word for one of today's
+          and not (path == "TMR_Platform.mqh"  # names of MetaTrader 5 that MetaTrader 4 lacks
+                   and re.match(r"(ACCOUNT|ORDER_TYPE|SYMBOL|TERMINAL)_", name))]
+check(others == [], f"every macro, function, variable and type begins as an SDK name ({len(others)} do not)")
+for other in others:
+    print(f"         {other}")
+gone = sorted(set(KEPT) - {name for _, _, _, name in everything})
+check(gone == [], f"the list of the other names holds none that is gone ({gone})")
 
 if failures:
     print(f"sdk-identity: FAIL — {len(failures)} check(s) failed")

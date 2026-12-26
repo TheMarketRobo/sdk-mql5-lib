@@ -8,8 +8,8 @@
 #property link      "https://themarketrobo.com"
 #property version   "1.00"
 
-#ifndef CSDK_USER_ERRORS_MQH
-#define CSDK_USER_ERRORS_MQH
+#ifndef TMKR_CSDK_USER_ERRORS_MQH
+#define TMKR_CSDK_USER_ERRORS_MQH
 
 #include "CSDKLogger.mqh"
 #include "../TMR_Platform.mqh"

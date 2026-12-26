@@ -677,7 +677,7 @@ Defined in `Core/CSDKConstants.mqh`:
 #define TMKR_MAX_POSITIONS_PER_HEARTBEAT 200
 
 // HTTP
-#define SDK_HTTP_TIMEOUT 5000  // 5 seconds
+#define TMKR_HTTP_TIMEOUT 5000  // 5 seconds
 
 // UUID Length
 #define SDK_UUID_LENGTH 36

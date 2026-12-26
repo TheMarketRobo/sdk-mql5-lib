@@ -810,7 +810,7 @@ int CTMKR_RobotBase::on_init(string api_key)
 //| Not so for REASON_ACCOUNT: MT5 reinitializes the indicator then    |
 //| too, but a session is of one trading account.                      |
 //+------------------------------------------------------------------+
-bool IsNonDestructiveDeinit(int tmkr_reason)
+bool TMKRIsNonDestructiveDeinit(int tmkr_reason)
 {
     switch(tmkr_reason)
     {
@@ -846,7 +846,7 @@ void CTMKR_RobotBase::on_deinit(const int tmkr_reason)
 
     // For indicators: non-destructive deinit means MT5 will reinit immediately.
     // Save session state so the new instance can resume without a new /robot/start.
-    if(is_indicator_mode() && IsNonDestructiveDeinit(tmkr_reason))
+    if(is_indicator_mode() && TMKRIsNonDestructiveDeinit(tmkr_reason))
     {
         if(SDKShouldLogInfo()) Print("SDK Info: Non-destructive deinit (reason ", tmkr_reason,
               ") — saving session for resumption.");

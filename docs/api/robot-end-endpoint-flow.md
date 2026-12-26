@@ -366,14 +366,14 @@ The SDK must resolve all pending configuration/symbol changes before termination
    - **Graceful**: `CTMKR_Context::terminate(reason, detail)` fills the final stats and calls `end_session(reason, final_stats)` on `CSessionManager`
 
 2. **Pre-Termination**
-   - SDK fires **termination start event** (`Fire_Termination_Start_Event`) before sending the request
+   - SDK fires **termination start event** (`TMKRFireTerminationStartEvent`) before sending the request
 
 3. **End Request**
    - Build payload: **reason** (one of the contract's six values) and **final_stats** (CFinalStats: total_trades, winning_trades, losing_trades, total_pnl, max_drawdown, session_duration_minutes, last_error, shutdown_reason); no session_id
    - POST to **`/robot/end`** (relative to `SDK_API_BASE_URL`) with Bearer token
 
 4. **Post-Response**
-   - On success: mark session inactive; fire **termination end event** (`Fire_Termination_End_Event`); clear SDK state
+   - On success: mark session inactive; fire **termination end event** (`TMKRFireTerminationEndEvent`); clear SDK state
    - On failure: log error; still mark session inactive locally
 
 ### Error Handling During Termination

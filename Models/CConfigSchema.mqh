@@ -4,8 +4,8 @@
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-#ifndef CCONFIG_SCHEMA_MQH
-#define CCONFIG_SCHEMA_MQH
+#ifndef TMKR_CCONFIG_SCHEMA_MQH
+#define TMKR_CCONFIG_SCHEMA_MQH
 
 #include <Object.mqh>
 #include <Arrays/ArrayObj.mqh>

@@ -4,8 +4,8 @@
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-#ifndef CTOKEN_MANAGER_MQH
-#define CTOKEN_MANAGER_MQH
+#ifndef TMKR_CTOKEN_MANAGER_MQH
+#define TMKR_CTOKEN_MANAGER_MQH
 
 #include <Object.mqh>
 #include "CSDKConstants.mqh"

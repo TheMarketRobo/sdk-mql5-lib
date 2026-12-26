@@ -4,8 +4,8 @@
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-#ifndef CHTTP_SERVICE_MQH
-#define CHTTP_SERVICE_MQH
+#ifndef TMKR_CHTTP_SERVICE_MQH
+#define TMKR_CHTTP_SERVICE_MQH
 
 #include <Object.mqh>
 #include "Json.mqh"
@@ -29,8 +29,6 @@
 #ifndef TMKR_NO_WININET
 #include "CWinINetHttpService.mqh"
 #endif
-
-#define HTTP_TIMEOUT 5000
 
 //--- Credential redaction for logging (MQL52026#215) ------------------------
 //  The debug prints in this file echo request headers and request/response
@@ -214,14 +212,14 @@ CTMKR_HttpService::CTMKR_HttpService(ENUM_TMKR_PRODUCT_TYPE product_type)
     if(m_product_type == PRODUCT_TYPE_INDICATOR)
     {
 #ifdef TMKR_NO_WININET
-        // WinINetParseUrl() lives in CWinINetHttpService.mqh, which this build
+        // TMKRWinINetParseUrl() lives in CWinINetHttpService.mqh, which this build
         // excluded. An indicator cannot reach the network here — post() below
         // refuses every request with TMKR-3011 and says why.
         TMKRErrorCoded(TMKR_ERR_3011,
                        "This build defines TMKR_NO_WININET, which removes the only network "
                        "transport an indicator has. Remove the #define — it is for EAs only.");
 #else
-        WinINetParseUrl(m_base_url, m_wininet_host, m_wininet_base_path, m_wininet_port);
+        TMKRWinINetParseUrl(m_base_url, m_wininet_host, m_wininet_base_path, m_wininet_port);
         if(SDKShouldLogInfo())
         {
             Print("SDK Info: API Base URL = ", m_base_url, " (using WinINet for indicator)");
@@ -318,7 +316,7 @@ CTMKR_HttpResponse* CTMKR_HttpService::post_webrequest(string endpoint, string j
     CTMKR_HttpResponse* response = new CTMKR_HttpResponse();
     if(response == NULL) return NULL;
 
-    int res = WebRequest("POST", m_base_url + endpoint, headers, HTTP_TIMEOUT, post_data, tmkr_result, response_headers);
+    int res = WebRequest("POST", m_base_url + endpoint, headers, TMKR_HTTP_TIMEOUT, post_data, tmkr_result, response_headers);
 
     if(res == -1)
     {
@@ -401,8 +399,8 @@ CTMKR_HttpResponse* CTMKR_HttpService::post_wininet(string endpoint, string jwt_
     if(response == NULL) return NULL;
 
     string response_body = "";
-    int tmkr_status = WinINetPost(m_wininet_host, full_path, m_wininet_port,
-                              headers_str, tmkr_data, response_body);
+    int tmkr_status = TMKRWinINetPost(m_wininet_host, full_path, m_wininet_port,
+                                  headers_str, tmkr_data, response_body);
 
     if(tmkr_status == -1)
     {

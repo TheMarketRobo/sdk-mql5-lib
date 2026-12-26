@@ -4,8 +4,8 @@
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-#ifndef CSDK_CONTEXT_MQH
-#define CSDK_CONTEXT_MQH
+#ifndef TMKR_CSDK_CONTEXT_MQH
+#define TMKR_CSDK_CONTEXT_MQH
 
 #include <Object.mqh>
 #include "CSDKOptions.mqh"

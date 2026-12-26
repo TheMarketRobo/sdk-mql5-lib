@@ -4,8 +4,8 @@
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-#ifndef CSESSION_MANAGER_MQH
-#define CSESSION_MANAGER_MQH
+#ifndef TMKR_CSESSION_MANAGER_MQH
+#define TMKR_CSESSION_MANAGER_MQH
 
 #include <Object.mqh>
 #include "../Models/CFinalStats.mqh"
@@ -659,7 +659,7 @@ bool CTMKR_SessionManager::end_session(ENUM_TMKR_END_REASON tmkr_reason, CTMKR_F
     start_event.success = false;
     start_event.message = "Termination started";
     start_event.session_id = m_session_id;
-    Fire_Termination_Start_Event(0, start_event);
+    TMKRFireTerminationStartEvent(0, start_event);
     
     string tmkr_message = "";
     bool success = post_end(m_context.token_manager.get_token(), tmkr_reason, final_stats, tmkr_message);
@@ -675,7 +675,7 @@ bool CTMKR_SessionManager::end_session(ENUM_TMKR_END_REASON tmkr_reason, CTMKR_F
     end_event.success = success;
     end_event.message = tmkr_message;
     end_event.session_id = m_session_id;
-    Fire_Termination_End_Event(0, end_event);
+    TMKRFireTerminationEndEvent(0, end_event);
     
     return success;
 }
@@ -784,7 +784,7 @@ bool CTMKR_SessionManager::refresh_token()
         STMKR_TokenRefreshEvent event_data;
         event_data.success = true;
         event_data.message = "Token refreshed successfully";
-        Fire_Token_Refresh_Event(0, event_data);
+        TMKRFireTokenRefreshEvent(0, event_data);
         return true;
     }
 

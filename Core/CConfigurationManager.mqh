@@ -4,8 +4,8 @@
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-#ifndef CCONFIGURATION_MANAGER_MQH
-#define CCONFIGURATION_MANAGER_MQH
+#ifndef TMKR_CCONFIGURATION_MANAGER_MQH
+#define TMKR_CCONFIGURATION_MANAGER_MQH
 
 #include <Object.mqh>
 #include "../Interfaces/IRobotConfig.mqh"
@@ -231,7 +231,7 @@ void CTMKR_ConfigurationManager::process_change_request(const CTMKR_JAVal &chang
                 tmkr_config_event.field_name = field_name;
                 tmkr_config_event.old_value  = tmkr_old_value;
                 tmkr_config_event.new_value  = new_value_str;
-                Fire_Config_Change_Event(0, tmkr_config_event);
+                TMKRFireConfigChangeEvent(0, tmkr_config_event);
             }
             else
             {

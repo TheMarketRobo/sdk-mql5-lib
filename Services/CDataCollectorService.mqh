@@ -4,8 +4,8 @@
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-#ifndef CDATA_COLLECTOR_SERVICE_MQH
-#define CDATA_COLLECTOR_SERVICE_MQH
+#ifndef TMKR_CDATA_COLLECTOR_SERVICE_MQH
+#define TMKR_CDATA_COLLECTOR_SERVICE_MQH
 
 #include <Object.mqh>
 #include "Json.mqh"

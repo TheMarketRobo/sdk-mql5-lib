@@ -15,8 +15,8 @@
 //  and it travels with this file. LICENSE covers this repository's changes
 //  to the file, not the upstream code.
 //+------------------------------------------------------------------+
-#ifndef CWININET_HTTP_SERVICE_MQH
-#define CWININET_HTTP_SERVICE_MQH
+#ifndef TMKR_CWININET_HTTP_SERVICE_MQH
+#define TMKR_CWININET_HTTP_SERVICE_MQH
 
 //  TMKR_NO_WININET (SDK v1.4.1) asks the SDK to leave the wininet.dll /
 //  kernel32.dll #import blocks below out of the compiled binary. Reaching this
@@ -33,14 +33,14 @@
 
 #ifdef TMKR_SDK_ENABLED
 
-#define WININET_SDK_TIMEOUT_SECS     10
-#define WININET_SDK_BUFF_SIZE        16384
+#define TMKR_WININET_TIMEOUT_SECS     10
+#define TMKR_WININET_BUFF_SIZE        16384
 
-#define WININET_INTERNET_FLAG_RELOAD              0x80000000
-#define WININET_INTERNET_FLAG_PRAGMA_NOCACHE      0x00000100
-#define WININET_INTERNET_FLAG_SECURE              0x00800000
-#define WININET_INTERNET_FLAG_KEEP_CONNECTION     0x00400000
-#define WININET_INTERNET_FLAG_NO_AUTO_REDIRECT    0x00200000
+#define TMKR_WININET_INTERNET_FLAG_RELOAD              0x80000000
+#define TMKR_WININET_INTERNET_FLAG_PRAGMA_NOCACHE      0x00000100
+#define TMKR_WININET_INTERNET_FLAG_SECURE              0x00800000
+#define TMKR_WININET_INTERNET_FLAG_KEEP_CONNECTION     0x00400000
+#define TMKR_WININET_INTERNET_FLAG_NO_AUTO_REDIRECT    0x00200000
 
 //--- TLS certificate validation ------------------------------------------
 //  These two flags are INTERNET_FLAG_IGNORE_CERT_CN_INVALID /
@@ -57,18 +57,18 @@
 //  this tree, and CI (mql5-sample-lib .github/workflows/ci.yml, job
 //  `sdk-tls-flags`) fails if it becomes unconditional again.
 #ifdef TMKR_INSECURE_TLS_DEBUG
-   #define WININET_INTERNET_FLAG_IGNORE_CERT_CN      0x00001000
-   #define WININET_INTERNET_FLAG_IGNORE_CERT_DATE    0x00002000
+   #define TMKR_WININET_INTERNET_FLAG_IGNORE_CERT_CN      0x00001000
+   #define TMKR_WININET_INTERNET_FLAG_IGNORE_CERT_DATE    0x00002000
 #endif
 
-#define WININET_HTTP_ADDREQ_FLAG_REPLACE  0x80000000
-#define WININET_HTTP_ADDREQ_FLAG_ADD      0x20000000
+#define TMKR_WININET_HTTP_ADDREQ_FLAG_REPLACE  0x80000000
+#define TMKR_WININET_HTTP_ADDREQ_FLAG_ADD      0x20000000
 
-#define WININET_INTERNET_OPTION_HTTP_DECODING     65
-#define WININET_INTERNET_OPTION_SEND_TIMEOUT      5
-#define WININET_INTERNET_OPTION_RECEIVE_TIMEOUT   6
-#define WININET_HTTP_QUERY_STATUS_CODE            19
-#define WININET_HTTP_QUERY_RAW_HEADERS_CRLF       22
+#define TMKR_WININET_INTERNET_OPTION_HTTP_DECODING     65
+#define TMKR_WININET_INTERNET_OPTION_SEND_TIMEOUT      5
+#define TMKR_WININET_INTERNET_OPTION_RECEIVE_TIMEOUT   6
+#define TMKR_WININET_HTTP_QUERY_STATUS_CODE            19
+#define TMKR_WININET_HTTP_QUERY_RAW_HEADERS_CRLF       22
 
 #import "kernel32.dll"
 uint GetLastError(void);
@@ -93,7 +93,7 @@ int  InternetReadFile(long hFile, uchar &lpBuffer[], int dwNumberOfBytesToRead, 
 //| Input:  "https://api.themarketrobo.com"                          |
 //| Output: host = "api.themarketrobo.com", path = "/"               |
 //+------------------------------------------------------------------+
-bool WinINetParseUrl(const string url, string &host, string &path, int &port)
+bool TMKRWinINetParseUrl(const string url, string &host, string &path, int &port)
 {
     string work = url;
 
@@ -143,7 +143,7 @@ bool WinINetParseUrl(const string url, string &host, string &path, int &port)
 //+------------------------------------------------------------------+
 //| Internal: log WinINet error and clean up handles.                |
 //+------------------------------------------------------------------+
-int _sdkWinINetErr(string title, long session = 0, long connection = 0, long request = 0)
+int TMKRWinINetError(string title, long session = 0, long connection = 0, long request = 0)
 {
     // Renamed from `err` to avoid shadowing vendor globals — MQL4 EAs
     // commonly declare `int err;` at file scope for trade error tracking.
@@ -159,16 +159,16 @@ int _sdkWinINetErr(string title, long session = 0, long connection = 0, long req
 //| Send an HTTPS POST request via WinINet.dll.                      |
 //| Returns HTTP status code (200, 403, etc.) or -1 on failure.      |
 //+------------------------------------------------------------------+
-int WinINetPost(const string host,
-                const string url_path,
-                int          port,
-                const string headers_str,
-                const string body,
-                string       &response_body)
+int TMKRWinINetPost(const string host,
+                    const string url_path,
+                    int          port,
+                    const string headers_str,
+                    const string body,
+                    string       &response_body)
 {
-    ushort buff[WININET_SDK_BUFF_SIZE / 2];
-    ushort buff2[WININET_SDK_BUFF_SIZE / 2];
-    uchar  cbuff[WININET_SDK_BUFF_SIZE];
+    ushort buff[TMKR_WININET_BUFF_SIZE / 2];
+    ushort buff2[TMKR_WININET_BUFF_SIZE / 2];
+    uchar  cbuff[TMKR_WININET_BUFF_SIZE];
     ushort nill[2]     = {0, 0};
     ushort nill2[2][2] = {{0, 0}, {0, 0}};
     long   lval;
@@ -186,46 +186,46 @@ int WinINetPost(const string host,
     StringToShortArray(agent, buff);
     long session = InternetOpenW(buff, 0, nill, nill, 0);
     if(session <= 0)
-        return _sdkWinINetErr("InternetOpen");
+        return TMKRWinINetError("InternetOpen");
 
     // Enable gzip/deflate decoding
     lval = 1;
-    if(!InternetSetOptionW(session, WININET_INTERNET_OPTION_HTTP_DECODING, lval, sizeof(int)))
-        return _sdkWinINetErr("InternetSetOption DECODING", session);
+    if(!InternetSetOptionW(session, TMKR_WININET_INTERNET_OPTION_HTTP_DECODING, lval, sizeof(int)))
+        return TMKRWinINetError("InternetSetOption DECODING", session);
 
     // Set timeouts
-    lval = WININET_SDK_TIMEOUT_SECS * 1000;
-    InternetSetOptionW(session, WININET_INTERNET_OPTION_SEND_TIMEOUT, lval, sizeof(int));
-    lval = WININET_SDK_TIMEOUT_SECS * 1000;
-    InternetSetOptionW(session, WININET_INTERNET_OPTION_RECEIVE_TIMEOUT, lval, sizeof(int));
+    lval = TMKR_WININET_TIMEOUT_SECS * 1000;
+    InternetSetOptionW(session, TMKR_WININET_INTERNET_OPTION_SEND_TIMEOUT, lval, sizeof(int));
+    lval = TMKR_WININET_TIMEOUT_SECS * 1000;
+    InternetSetOptionW(session, TMKR_WININET_INTERNET_OPTION_RECEIVE_TIMEOUT, lval, sizeof(int));
 
     // --- Connect ---
     StringToShortArray(host, buff);
     long connection = InternetConnectW(session, buff, port, nill, nill, 3, 0, 0);
     if(connection <= 0)
-        return _sdkWinINetErr("InternetConnect", session);
+        return TMKRWinINetError("InternetConnect", session);
 
     // --- Open request ---
     StringToShortArray("POST", buff);
     StringToShortArray(url_path, buff2);
-    uint tmkr_flags = WININET_INTERNET_FLAG_RELOAD
-               | WININET_INTERNET_FLAG_PRAGMA_NOCACHE
-               | WININET_INTERNET_FLAG_KEEP_CONNECTION
-               | WININET_INTERNET_FLAG_NO_AUTO_REDIRECT;
+    uint tmkr_flags = TMKR_WININET_INTERNET_FLAG_RELOAD
+               | TMKR_WININET_INTERNET_FLAG_PRAGMA_NOCACHE
+               | TMKR_WININET_INTERNET_FLAG_KEEP_CONNECTION
+               | TMKR_WININET_INTERNET_FLAG_NO_AUTO_REDIRECT;
     if(port == 443)
-        tmkr_flags |= WININET_INTERNET_FLAG_SECURE;
+        tmkr_flags |= TMKR_WININET_INTERNET_FLAG_SECURE;
 #ifdef TMKR_INSECURE_TLS_DEBUG
     //  Opt-in ONLY — see the flag definitions above. Never ship a build that
     //  defines TMKR_INSECURE_TLS_DEBUG.
-    tmkr_flags |= WININET_INTERNET_FLAG_IGNORE_CERT_CN
-               |  WININET_INTERNET_FLAG_IGNORE_CERT_DATE;
+    tmkr_flags |= TMKR_WININET_INTERNET_FLAG_IGNORE_CERT_CN
+               |  TMKR_WININET_INTERNET_FLAG_IGNORE_CERT_DATE;
     Print("SDK Warning: TMKR_INSECURE_TLS_DEBUG is defined — TLS hostname and "
           "expiry validation are DISABLED for this build. Never ship this.");
 #endif
 
     long request = HttpOpenRequestW(connection, buff, buff2, nill, nill, nill2, tmkr_flags, 0);
     if(request <= 0)
-        return _sdkWinINetErr("HttpOpenRequest", session, connection);
+        return TMKRWinINetError("HttpOpenRequest", session, connection);
 
     // --- Prepare body bytes ---
     uchar body_data[];
@@ -238,8 +238,8 @@ int WinINetPost(const string host,
                                       body_len, headers_str);
     bLen = StringToShortArray(all_headers, buff);
     if(bLen > 0 && buff[bLen - 1] == 0) bLen--;
-    if(!HttpAddRequestHeadersW(request, buff, bLen, WININET_HTTP_ADDREQ_FLAG_ADD | WININET_HTTP_ADDREQ_FLAG_REPLACE))
-        return _sdkWinINetErr("HttpAddRequestHeaders", session, connection, request);
+    if(!HttpAddRequestHeadersW(request, buff, bLen, TMKR_WININET_HTTP_ADDREQ_FLAG_ADD | TMKR_WININET_HTTP_ADDREQ_FLAG_REPLACE))
+        return TMKRWinINetError("HttpAddRequestHeaders", session, connection, request);
 
     // --- Send request ---
     int attempts = 0;
@@ -247,7 +247,7 @@ int WinINetPost(const string host,
     {
         attempts++;
         if(attempts >= 3)
-            return _sdkWinINetErr("HttpSendRequestEx", session, connection, request);
+            return TMKRWinINetError("HttpSendRequestEx", session, connection, request);
         // Note: Sleep() is a no-op in indicator context; retries will be immediate.
         Sleep(500);
     }
@@ -256,22 +256,22 @@ int WinINetPost(const string host,
     bIdx = 0;
     while(bIdx < body_len)
     {
-        bLen = MathMin(WININET_SDK_BUFF_SIZE, body_len - bIdx);
+        bLen = MathMin(TMKR_WININET_BUFF_SIZE, body_len - bIdx);
         ArrayCopy(cbuff, body_data, 0, bIdx, bLen);
         bLen2 = 0;
         if(!InternetWriteFile(request, cbuff, bLen, bLen2))
-            return _sdkWinINetErr("InternetWriteFile", session, connection, request);
+            return TMKRWinINetError("InternetWriteFile", session, connection, request);
         bIdx += bLen2;
     }
 
     if(!HttpEndRequestW(request, 0, 0, 0))
-        return _sdkWinINetErr("HttpEndRequest", session, connection, request);
+        return TMKRWinINetError("HttpEndRequest", session, connection, request);
 
     // --- Read status code ---
-    bLen = WININET_SDK_BUFF_SIZE;
+    bLen = TMKR_WININET_BUFF_SIZE;
     bIdx = 0;
-    if(!HttpQueryInfoW(request, WININET_HTTP_QUERY_STATUS_CODE, cbuff, bLen, bIdx))
-        return _sdkWinINetErr("HttpQueryInfo STATUS_CODE", session, connection, request);
+    if(!HttpQueryInfoW(request, TMKR_WININET_HTTP_QUERY_STATUS_CODE, cbuff, bLen, bIdx))
+        return TMKRWinINetError("HttpQueryInfo STATUS_CODE", session, connection, request);
 
     // Convert wide-char status code bytes to string
     ushort status_arr[];
@@ -286,8 +286,8 @@ int WinINetPost(const string host,
     bLen = 0;
     while(true)
     {
-        if(!InternetReadFile(request, cbuff, WININET_SDK_BUFF_SIZE, bLen))
-            return _sdkWinINetErr("InternetReadFile", session, connection, request);
+        if(!InternetReadFile(request, cbuff, TMKR_WININET_BUFF_SIZE, bLen))
+            return TMKRWinINetError("InternetReadFile", session, connection, request);
         if(bLen <= 0)
             break;
         ArrayCopy(tmkr_result, cbuff, ArraySize(tmkr_result), 0, bLen);
@@ -305,5 +305,5 @@ int WinINetPost(const string host,
 
 #endif // SDK_ENABLED
 
-#endif // CWININET_HTTP_SERVICE_MQH
+#endif // TMKR_CWININET_HTTP_SERVICE_MQH
 //+------------------------------------------------------------------+

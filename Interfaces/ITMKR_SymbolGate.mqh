@@ -19,7 +19,7 @@
  * The platform contract (session-global.yaml) defines `accepted` as "accepted AND
  * APPLIED by the robot", and `applied_active_to_trade` as "the ACTUAL value that was
  * applied". Until SDK v1.3.0 the symbol rail could not honour that: the only route to
- * the strategy was Fire_Symbol_Change_Event(), which is EventChartCustom() — asynchronous
+ * the strategy was TMKRFireSymbolChangeEvent(), which is EventChartCustom() — asynchronous
  * and void — so it fired AFTER the verdict was decided and could never influence it. The
  * SDK therefore ACKed changes the strategy never made.
  *

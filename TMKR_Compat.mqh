@@ -85,5 +85,13 @@
 #define SDKUserError                TMKRUserError
 #define SDKUserErrorWithDetails     TMKRUserErrorWithDetails
 
+// ── Event functions, by their names up to v1.6.1 ────────────────────
+#define Fire_Config_Change_Event         TMKRFireConfigChangeEvent
+#define Fire_Symbol_Change_Event         TMKRFireSymbolChangeEvent
+#define Fire_Termination_Start_Event     TMKRFireTerminationStartEvent
+#define Fire_Termination_End_Event       TMKRFireTerminationEndEvent
+#define Fire_Token_Refresh_Event         TMKRFireTokenRefreshEvent
+#define Fire_Termination_Requested_Event TMKRFireTerminationRequestedEvent
+
 #endif // TMKR_COMPAT_MQH
 //+------------------------------------------------------------------+
