@@ -68,13 +68,19 @@
 #   |                 | define is the only place it is written, the WinINet user agent  |
 #   |                 | and /robot/start's "sdk_version" read it; a started robot shows |
 #   |                 | MAGIC_NUMBER_IN_USE as a user error; the default log level is   |
-#   |                 | TMKR_LOG_ERROR. Structural, local-only, like final-stats.       |
+#   |                 | TMKR_LOG_ERROR; every macro and function of the headers has an  |
+#   |                 | SDK name. Structural, local-only, like final-stats.             |
 #   | deal-reporting  | tools/test-deal-reporting.sh (SDK v1.6.0): the trade report,    |
 #   |                 | run rather than read. tools/simulator/ translates the SDK to    |
 #   |                 | C++ and runs both dialects in a simulated terminal: without the |
 #   |                 | server's switch a heartbeat is v1.5.0's, byte for byte; with    |
 #   |                 | it, every deal is sent until the server acknowledges it.        |
 #   |                 | Local-only; NOTE where clang++ or python3 is missing.           |
+#   | docs            | tools/test-docs.sh: README.md and docs/ say what the headers    |
+#   |                 | do: names and values, the TMR_SDK_DISABLED switch, every public |
+#   |                 | method in the reference, include paths, quoted messages, links, |
+#   |                 | and after which times the SDK tries again and gives up.         |
+#   |                 | Local-only.                                                     |
 #   | licence-redproof| tools/test-gate-licence-files.sh: breaks one thing at a time in |
 #   |                 | a scratch copy (each required file removed once, each rule      |
 #   |                 | broken once, the allowed exceptions in both directions) and     |
@@ -259,6 +265,11 @@ gate_sdk_identity() { bash "$ROOT/tools/test-sdk-identity.sh"; }
 gate_deal_reporting() { bash "$ROOT/tools/test-deal-reporting.sh"; }
 
 # ---------------------------------------------------------------------------
+# docs — the documents say what the headers do. LOCAL-ONLY.
+# ---------------------------------------------------------------------------
+gate_docs() { bash "$ROOT/tools/test-docs.sh"; }
+
+# ---------------------------------------------------------------------------
 # licence-redproof — the licence gate's own test: one break at a time. LOCAL-ONLY.
 # ---------------------------------------------------------------------------
 gate_licence_redproof() { bash "$ROOT/tools/test-gate-licence-files.sh"; }
@@ -299,6 +310,7 @@ run_gate "session-continuity" gate_session_continuity
 run_gate "final-stats"      gate_final_stats
 run_gate "sdk-identity"     gate_sdk_identity
 run_gate "deal-reporting"   gate_deal_reporting
+run_gate "docs"             gate_docs
 run_gate "licence-redproof" gate_licence_redproof
 
 printf '\n=== verify-local summary (required-checks mirror + local-only gates) ===\n%s' "$SUMMARY"

@@ -2,10 +2,12 @@
 
 > **Platform support:** This API reference applies to both MQL4 (build 600+) and MQL5. The SDK uses a single codebase; the `TMR_Platform.mqh` compatibility header handles all platform differences internally.
 
+> **Names:** The SDK's own names start with `CTMKR_`, `ITMKR_`, `ENUM_TMKR_`, `TMKR_` or `TMR_`, so that they cannot meet one of yours. The shorter names in the examples (`CTheMarketRobo_Base`, `IRobotConfig`, `CConfigField`, `CJAVal`, `SDK_LOG_ERROR`, …) are aliases of them from `TMKR_Compat.mqh`. Both compile, so code written with the older names needs no change.
+
 ## CTheMarketRobo_Bot_Base / CTheMarketRobo_Base
 
 The main abstract base class for creating trading robots (Expert Advisors) and Custom Indicators on both MQL4 and MQL5.
-Note: While `CTheMarketRobo_Bot_Base` acts as an alias, `CTheMarketRobo_Base` is the unified parent class.
+Note: Both names are aliases of `CTMKR_RobotBase`, the one parent class.
 
 ### Constructor — Expert Advisor (Robot)
 
@@ -54,9 +56,11 @@ virtual int on_init(string api_key)
 
 **Description:** Initializes the SDK, establishes session with server, and starts the timer. Indicators automatically have `PRODUCT_TYPE_INDICATOR` set, bypass magic numbers, and disable config/symbol change requests. Works identically on MQL4 (build 600+) and MQL5.
 
-**Note:** The API base URL is now hardcoded in the SDK (`SDK_API_BASE_URL` constant). Robot configuration must follow the [Robot Config Component Schema](schemas/robot_config_component_schema/README.md); the Vendor Portal validates it at submission.
+**Note:** The API base URL is a constant of the SDK (`TMKR_API_BASE_URL`). Robot configuration must follow the [Robot Config Component Schema](schemas/robot_config_component_schema/README.md); the Vendor Portal validates it at submission.
 
 **When the server refuses the session:** `on_init()` returns `INIT_FAILED`, alerts the trader with the reason on one code-first line — e.g. `[TMKR-2005] TheMarketRobo: Your license has expired or has not started yet. …` — prints the server's technical detail to the Experts log, and removes the product (robots call `ExpertRemove()`, indicators remove themselves on the next tick). Before SDK v1.4.0 every refusal was reported as `TMKR-3020` "Could not connect".
+
+**When all sessions of the licence are in use** (`TMKR-4004`), the SDK tries the start again every 60 seconds for 7 minutes, because a session that nobody ended closes by itself in that time. A Robot waits inside `on_init()`, so it does not trade without a session, and it tells the customer at once. An Indicator's `on_init()` returns `INIT_SUCCEEDED`: it draws, starts from its timer as soon as a session is free, and tells the customer after about ten seconds. When the 7 minutes are over, the start is refused like any other.
 
 ---
 
@@ -72,17 +76,17 @@ string get_start_refusal_code() const
 | `ENUM_TMKR_START_REFUSAL` | Code | Meaning |
 |---|---|---|
 | `TMKR_START_OK` | — | Session started (or an indicator session resumed) |
-| `TMKR_START_NOT_ATTEMPTED` | `TMKR-9010` if a start failed internally | No start was attempted (Strategy Tester, local validation, kill file) |
+| `TMKR_START_NOT_ATTEMPTED` | `TMKR-9010` if a start failed internally | No start was attempted (Strategy Tester, local validation, kill file, or an Indicator on MetaTrader 4 without "Allow DLL imports") |
 | `TMKR_START_KEY_NOT_RECOGNIZED` | `TMKR-2001` | API key not recognized. The server answers an unknown, mistyped, deleted or rotated-out key identically, so the SDK cannot say which |
 | `TMKR_START_LICENSE_EXPIRED` | `TMKR-2005` | License expired or not yet started |
 | `TMKR_START_LICENSE_INACTIVE` | `TMKR-2006` | License not active (or restricted to another account type) |
 | `TMKR_START_VERSION_NOT_COVERED` | `TMKR-2008` | This build is not covered by the license |
 | `TMKR_START_SUBMISSION_NOT_TESTABLE` | `TMKR-2009` | Test license whose submission is not in a testable state |
-| `TMKR_START_MAX_SESSIONS` | `TMKR-4004` | Concurrent-session limit reached |
+| `TMKR_START_MAX_SESSIONS` | `TMKR-4004` | Concurrent-session limit reached. An Indicator has this value also while it waits for a free session |
 | `TMKR_START_RATE_LIMITED` | `TMKR-3050` | Too many start attempts |
 | `TMKR_START_REQUEST_REJECTED` | `TMKR-4008`–`4010` | The request failed server validation |
 | `TMKR_START_SERVER_ERROR` | `TMKR-9xxx` / HTTP 5xx | Server-side failure |
-| `TMKR_START_NO_CONNECTION` | `TMKR-3020` | No HTTP response (network, WebRequest allow-list, DLL imports) |
+| `TMKR_START_NO_CONNECTION` | `TMKR-3020` | No HTTP response (the network; for a Robot also the terminal's list of allowed URLs) |
 | `TMKR_START_CONFIG_INVALID` | `TMKR-9010` | The server's initial configuration failed validation |
 | `TMKR_START_UNKNOWN` | the server's code, else `TMKR-3020` | Any other refusal |
 
@@ -99,7 +103,7 @@ virtual void on_deinit(const int reason)
 **Parameters:**
 - `reason`: MQL4/MQL5 deinitialization reason code
 
-**Description:** Terminates the session gracefully and cleans up SDK resources.
+**Description:** Ends the session and cleans up SDK resources. An Indicator that the terminal unloads only to load it again (another timeframe, symbol or input, a new compilation, a template) saves its session instead and goes on in it. Taken off the chart, or on another trading account, it ends its session.
 
 ---
 
@@ -109,7 +113,7 @@ virtual void on_deinit(const int reason)
 virtual void on_timer()
 ```
 
-**Description:** Handles periodic tasks including heartbeats and proactive token refresh.
+**Description:** Handles periodic tasks including heartbeats and proactive token refresh. The SDK sets the timer to one second; call this from your `OnTimer()`. Here the SDK also tries again what has failed, and takes the product off the chart when its session has ended.
 
 ---
 
@@ -125,7 +129,7 @@ virtual void on_chart_event(const int id, const long &lparam, const double &dpar
 - `dparam`: Double parameter
 - `sparam`: String parameter (contains JSON for SDK events)
 
-**Description:** Processes SDK chart events. The SDK handles: `SDK_EVENT_CONFIG_CHANGED`, `SDK_EVENT_SYMBOL_CHANGED` (Robots only), `SDK_EVENT_TERMINATION_START`, `SDK_EVENT_TERMINATION_END`, `SDK_EVENT_TERMINATION_REQUESTED`, `SDK_EVENT_TOKEN_REFRESH`. For config/symbol events, only Robots receive callbacks; `sparam` contains the event JSON.
+**Description:** Processes SDK chart events. The SDK handles: `TMKR_EVENT_CONFIG_CHANGED`, `TMKR_EVENT_SYMBOL_CHANGED` (Robots only), `TMKR_EVENT_TERMINATION_START`, `TMKR_EVENT_TERMINATION_END`, `TMKR_EVENT_TERMINATION_REQUESTED`. For config/symbol events, only Robots receive callbacks; `sparam` contains the event JSON. The SDK also sends `TMKR_EVENT_TOKEN_REFRESH` and does nothing on it itself: it is there for your own code.
 
 ---
 
@@ -142,10 +146,25 @@ void set_token_refresh_threshold(int seconds)
 **Parameters:**
 - `seconds`: Number of seconds before token expiration to trigger proactive refresh
 
-**Default:** 60 seconds (`SDK_DEFAULT_TOKEN_REFRESH_THRESHOLD` in CSDKConstants.mqh)  
+**Default:** 60 seconds (`TMKR_DEFAULT_TOKEN_REFRESH_THRESHOLD` in CSDKConstants.mqh)  
 **Range:** 60–3600 seconds  
 
-**Note (v1.3.1):** The EFFECTIVE threshold is clamped to half the token's real lifetime (`exp - iat`, fallback `expires_in`), so a value equal to or greater than the JWT expiration time (e.g. 300 seconds against 300-second tokens) no longer triggers an immediate-refresh loop — such a token refreshes once at ~half its life. Failed refresh attempts are additionally paced by `TMKR_TOKEN_REFRESH_RETRY_SECONDS` (30 s) instead of retrying every timer tick.
+**Note (v1.3.1):** The EFFECTIVE threshold is clamped to half the token's real lifetime (`exp - iat`, fallback `expires_in`), so a value equal to or greater than the JWT expiration time (e.g. 300 seconds against 300-second tokens) no longer triggers an immediate-refresh loop — such a token refreshes once at ~half its life. A refresh that gets no answer, or a server error, is tried again every 30 seconds (`TMKR_TOKEN_REFRESH_RETRY_SECONDS`); a refusal ends the session at once.
+
+---
+
+#### set_max_heartbeat_failure_intervals
+
+```cpp
+void set_max_heartbeat_failure_intervals(int intervals)
+```
+
+**Parameters:**
+- `intervals`: How many heartbeat intervals may pass without a heartbeat that succeeds; at least 1
+
+**Default:** 3 (`TMKR_DEFAULT_MAX_HEARTBEAT_FAILURE_INTERVALS` in CSDKConstants.mqh). With the usual interval of 60 seconds, the product leaves the chart after 180 seconds without a success.
+
+**Note:** A heartbeat that fails is sent again one interval later, and one failure alone never ends a session. The product goes on meanwhile. See [When the Connection Fails](api/important-notes.md#when-the-connection-fails).
 
 ---
 
@@ -156,7 +175,7 @@ void set_enable_config_change_requests(bool enable)
 ```
 
 **Parameters:**
-- `enable`: When `false`, SDK ignores config change requests from server
+- `enable`: When `false`, SDK refuses config change requests from server: it answers `all_rejected`, and each field with `READ_ONLY_FIELD` and "This robot does not accept changes to its settings while it is running."
 
 **Default:** `true` (enabled)
 
@@ -179,10 +198,23 @@ void set_enable_symbol_change_requests(bool enable)
 
 ---
 
+#### set_symbol_gate
+
+```cpp
+void set_symbol_gate(ITMKR_SymbolGate* gate)
+```
+
+**Parameters:**
+- `gate`: Your implementation of [`ITMKR_SymbolGate`](#itmkr_symbolgate-interface), or `NULL` for none
+
+**Description:** **Robots only.** Registers the object that decides whether your robot takes a symbol change. Without one, every symbol change is accepted. The SDK does not delete the object: it is yours, and it must live as long as the robot does. Call before `on_init()`.
+
+---
+
 #### set_log_level
 
 ```cpp
-void set_log_level(ENUM_SDK_LOG_LEVEL level)
+void set_log_level(ENUM_TMKR_LOG_LEVEL level)
 ```
 
 **Parameters:**
@@ -197,7 +229,7 @@ void set_log_level(ENUM_SDK_LOG_LEVEL level)
 #### get_log_level
 
 ```cpp
-ENUM_SDK_LOG_LEVEL get_log_level() const
+ENUM_TMKR_LOG_LEVEL get_log_level() const
 ```
 
 **Returns:** Current log level.
@@ -224,7 +256,7 @@ void set_indicator_buffer_count(int count)
 
 **Parameters:** `count` — Number of indicator buffers registered with `SetIndexBuffer()`.
 
-**Description:** **Required for indicators.** Call during `OnInit()` after `SetIndexBuffer()` calls. Used by the SDK's secure termination to hide all indicator draw styles (`SetIndexStyle(i, DRAW_NONE)`) when the indicator is killed. Without this, terminated indicators may still display stale visual output.
+**Description:** **Required for indicators.** Call during `OnInit()` after `SetIndexBuffer()` calls. Used by the SDK's secure termination to hide all indicator draw styles (`DRAW_NONE`) when the indicator is killed. Without this, terminated indicators may still display stale visual output.
 
 ---
 
@@ -234,7 +266,7 @@ void set_indicator_buffer_count(int count)
 bool is_killed() const
 ```
 
-**Returns:** `true` if the indicator has been functionally killed (server termination, auth failure, or kill file detected).
+**Returns:** `true` if the indicator has been functionally killed: its session has ended and the terminal did not take it off the chart, or a kill file from such an end was found at the start.
 
 **Description:** Check this at the top of `OnCalculate()` in your indicator code. If `true`, return `rates_total` immediately to skip all calculation. The SDK base class checks this in `on_timer()` automatically, but `OnCalculate()` is called by MetaTrader directly before the SDK can intercept it.
 
@@ -246,7 +278,7 @@ bool is_killed() const
 void print_sdk_configuration() const
 ```
 
-**Description:** Prints current SDK configuration to the terminal for debugging.
+**Description:** Prints current SDK configuration to the Experts log for debugging. It prints only at the log levels `SDK_LOG_INFO` and `SDK_LOG_ALL`.
 
 ---
 
@@ -260,7 +292,7 @@ These methods have **default empty implementations** (not pure virtual). Overrid
 virtual void on_tick() {}  // Default: no-op. Override in Robot.
 ```
 
-**Description:** Main trading logic for Expert Advisors. Called when session is active. Indicators do not use this.
+**Description:** Main trading logic for Expert Advisors. Your own `OnTick()` calls it, so it runs on every tick while the robot is on the chart, also while the SDK tries again after a lost connection. Indicators do not use this.
 
 ---
 
@@ -284,7 +316,7 @@ virtual int on_calculate(const int rates_total, const int prev_calculated,
 virtual void on_config_changed(string event_json) {}  // Override in Robot.
 ```
 
-**Parameters:** `event_json` — JSON string with configuration change details (e.g. field, old_value, new_value, or request_id/summary).
+**Parameters:** `event_json` — JSON string with `field`, `old_value` and `new_value`, each a text ([the event](#configuration-change-event)). One call for each field that was changed.
 
 **Description:** Called when the server has sent a configuration change request and the SDK has applied it (via your `update_field()`). **Robots only**; Indicators do not receive this event. **Optional:** Override only if you need to react (e.g. recalculate, log); the config object already holds the new values. To support config changes at all, you must implement `IRobotConfig::update_field()` and `validate_field()`; see the section *Config change and symbol change — request/response* below.
 
@@ -298,7 +330,7 @@ virtual void on_symbol_changed(string event_json) {}  // Override in Robot.
 
 **Parameters:** `event_json` — JSON string with symbol change details (e.g. `symbol`, `active_to_trade`).
 
-**Description:** Called when the server has sent a symbol change request and the SDK has applied it (SymbolSelect). **Robots only**; Indicators do not receive this event. **Optional:** Override only if you need to react (e.g. close positions when a symbol is disabled). You can disable symbol change requests with `set_enable_symbol_change_requests(false)`.
+**Description:** Called when the server has sent a symbol change request and the SDK has accepted it. **Robots only**; Indicators do not receive this event. **Optional:** Override only if you need to react (e.g. close positions when a symbol is disabled). To decide whether your robot takes a change, register a [symbol gate](#itmkr_symbolgate-interface): this callback comes after the decision. You can disable symbol change requests with `set_enable_symbol_change_requests(false)`.
 
 ---
 
@@ -310,7 +342,9 @@ virtual void on_termination_requested(string event_json);
 
 **Parameters:** `event_json` — JSON string with a `reason` field (server-requested termination).
 
-**Description:** Called when the server requested session termination (e.g. from heartbeat response or customer "End Session" button). Default behavior: Alert the user; for Robots call `ExpertRemove()`; for Indicators apply 3-layer secure termination (try `ChartIndicatorDelete` → functional death → persistent kill file). Override to customize behavior.
+**Description:** Called when the server requested session termination (e.g. from heartbeat response or customer "End Session" button), and only then: not when the connection is lost or a token refresh is refused. Default behavior: Alert the user; for Robots call `ExpertRemove()`; for Indicators apply 3-layer secure termination (try `ChartIndicatorDelete` → functional death → persistent kill file).
+
+Override it to tell the customer in your own words or to finish your own work. The session has ended, so an override does not keep the product on the chart: when it does not take the product off, the SDK does so at its next step, at most about a second later.
 
 ---
 
@@ -344,6 +378,61 @@ bool is_robot_mode() const
 ```
 
 **Returns:** `true` if the instance was initialized as an Indicator or Robot respectively. Useful inside shared code or `on_termination_requested`.
+
+---
+
+#### get_max_heartbeat_failure_intervals
+
+```cpp
+int get_max_heartbeat_failure_intervals() const
+```
+
+**Returns:** How many heartbeat intervals may pass without a heartbeat that succeeds, before the product leaves the chart.
+
+---
+
+#### is_config_change_requests_enabled / is_symbol_change_requests_enabled
+
+```cpp
+bool is_config_change_requests_enabled() const
+bool is_symbol_change_requests_enabled() const
+```
+
+**Returns:** Whether the robot takes config changes and symbol changes from the server. `false` for an Indicator.
+
+---
+
+#### is_in_tester_mode
+
+```cpp
+bool is_in_tester_mode() const
+```
+
+**Returns:** `true` when `on_init()` found the Strategy Tester. The SDK is offline then: no API key, no requests. Your `on_tick()` and `on_calculate()` run as usual. See the [Strategy Tester Guide](STRATEGY_TESTER_GUIDE.md).
+
+---
+
+#### is_pending_removal
+
+```cpp
+bool is_pending_removal() const
+```
+
+**Returns:** `true` for an Indicator whose `on_init()` failed and that takes itself off the chart at its next event. An Indicator cannot do that inside `OnInit()`.
+
+---
+
+### Ending the Session Yourself
+
+`m_sdk_context` is a protected member of the base class. Your own class can end its session with it, for example after a daily loss limit:
+
+```cpp
+// The Strategy Tester runs without a session, so test the pointer first
+if(CheckPointer(m_sdk_context) != POINTER_INVALID)
+    m_sdk_context.terminate("Daily loss limit reached");
+```
+
+The customer reads your text in an alert, the server gets it with the end of the session, and the SDK takes the product off the chart at its next step. If your product must also compile without the SDK, put the call between `#ifdef TMKR_SDK_ENABLED` and `#endif` ([Building without the SDK](README.md#building-without-the-sdk-tmr_sdk_disabled)).
 
 ---
 
@@ -479,6 +568,44 @@ CConfigField* get_field_definition(string key)
 
 ---
 
+## ITMKR_SymbolGate Interface
+
+Lets your robot refuse a symbol change **before** the SDK answers the server. Defined in `Interfaces/ITMKR_SymbolGate.mqh`; `TheMarketRobo_SDK.mqh` includes it.
+
+#### can_apply_symbol_change
+
+```cpp
+virtual bool can_apply_symbol_change(const string symbol, const bool active_to_trade) = 0
+```
+
+**Parameters:**
+- `symbol`: The symbol that the server asks about
+- `active_to_trade`: `true` to switch trading on for it, `false` to switch it off
+
+**Returns:** `true` when your robot takes the change. `false` refuses it: the server gets `accepted: false` with the code `SYMBOL_NOT_TRADED`, and `on_symbol_changed()` is not called.
+
+**Description:** The SDK calls it once for each symbol of a request. Keep it cheap, and change nothing in it: on `true` the SDK makes the change itself and then calls `on_symbol_changed()`. A symbol that is not in the session is refused before your gate is asked.
+
+**Example:** a robot that trades one symbol only.
+
+```cpp
+class CMySymbolGate : public ITMKR_SymbolGate
+{
+public:
+    virtual bool can_apply_symbol_change(const string symbol, const bool active_to_trade) override
+    {
+        return !active_to_trade || symbol == _Symbol;
+    }
+};
+
+CMySymbolGate g_symbol_gate;
+
+// In OnInit(), before on_init():
+robot.set_symbol_gate(GetPointer(g_symbol_gate));
+```
+
+---
+
 ## CConfigField
 
 Factory class for creating configuration field definitions.
@@ -511,6 +638,8 @@ CConfigField* with_selection_limits(int min_sel, int max_sel)  // Multiple only
 CConfigField* with_default_selections(string &selections[])  // Multiple only
 CConfigField* with_depends_on(CConfigDependency* dependency)
 ```
+
+**Options:** For a choice that the customer may change while the robot runs, use `with_option()` with a text.
 
 **Dependencies:** Use `CConfigDependency` (Models/CConfigField.mqh) to show a field only when another field matches a condition. Example: `dep.set_bool_value("use_trailing_stop", CONDITION_EQUALS, true);` then `.with_depends_on(dep)` on the dependent field. Conditions: `CONDITION_EQUALS`, `CONDITION_NOT_EQUALS`, `CONDITION_GREATER_THAN`, `CONDITION_LESS_THAN`, etc.
 
@@ -582,22 +711,27 @@ Defined in `Utils/CSDK_Events.mqh`. Event IDs are based on `CHARTEVENT_CUSTOM` s
 ### Event Constants
 
 ```cpp
-#define SDK_EVENT_CONFIG_CHANGED          (CHARTEVENT_CUSTOM + 1000)
-#define SDK_EVENT_SYMBOL_CHANGED          (CHARTEVENT_CUSTOM + 1001)
-#define SDK_EVENT_TERMINATION_START       (CHARTEVENT_CUSTOM + 1002)
-#define SDK_EVENT_TERMINATION_END         (CHARTEVENT_CUSTOM + 1003)
-#define SDK_EVENT_TOKEN_REFRESH           (CHARTEVENT_CUSTOM + 1004)
-#define SDK_EVENT_TERMINATION_REQUESTED   (CHARTEVENT_CUSTOM + 1005)  // Server requested termination
+#define TMKR_EVENT_CONFIG_CHANGED          (CHARTEVENT_CUSTOM + 1000)
+#define TMKR_EVENT_SYMBOL_CHANGED          (CHARTEVENT_CUSTOM + 1001)
+#define TMKR_EVENT_TERMINATION_START       (CHARTEVENT_CUSTOM + 1002)
+#define TMKR_EVENT_TERMINATION_END         (CHARTEVENT_CUSTOM + 1003)
+#define TMKR_EVENT_TOKEN_REFRESH           (CHARTEVENT_CUSTOM + 1004)
+#define TMKR_EVENT_TERMINATION_REQUESTED   (CHARTEVENT_CUSTOM + 1005)  // Server requested termination
 ```
 
-The numeric offset (1000–1005) is used when calling `EventChartCustom()`. The base class switches on the full constant (e.g. `SDK_EVENT_CONFIG_CHANGED`) in `on_chart_event`.
+The numeric offset (1000–1005) is used when calling `EventChartCustom()`. The base class switches on the full constant (e.g. `TMKR_EVENT_CONFIG_CHANGED`) in `on_chart_event`.
+
+Every program on the chart gets these events, also those of another SDK product. The SDK looks at its own session before it acts on the end of one.
 
 ### Event Data Structures
+
+Each event but the requested termination names itself in `type`.
 
 #### Configuration Change Event
 
 ```json
 {
+  "type": "config_change",
   "field": "max_trades",
   "old_value": "5",
   "new_value": "10"
@@ -608,6 +742,7 @@ The numeric offset (1000–1005) is used when calling `EventChartCustom()`. The 
 
 ```json
 {
+  "type": "symbol_change",
   "symbol": "EURUSD",
   "active_to_trade": true
 }
@@ -615,18 +750,33 @@ The numeric offset (1000–1005) is used when calling `EventChartCustom()`. The 
 
 #### Termination Event
 
+Sent before (`TMKR_EVENT_TERMINATION_START`, `success` is `false`) and after (`TMKR_EVENT_TERMINATION_END`) the request to `/robot/end`. After it, `success` says whether the server confirmed the end.
+
 ```json
 {
-  "reason": "Session terminated by server",
+  "type": "termination",
+  "reason": "normal_shutdown",
   "success": true,
-  "message": "Session ended gracefully"
+  "message": "Session terminated successfully.",
+  "session_id": 12345
+}
+```
+
+#### Requested Termination Event
+
+```json
+{
+  "reason": "Session terminated by server"
 }
 ```
 
 #### Token Refresh Event
 
+Sent after each refresh that worked. A refresh that failed sends no event: it is tried again.
+
 ```json
 {
+  "type": "token_refresh",
   "success": true,
   "message": "Token refreshed successfully"
 }
@@ -636,7 +786,7 @@ The numeric offset (1000–1005) is used when calling `EventChartCustom()`. The 
 
 ## Config change and symbol change — request/response
 
-Config change and symbol change support are **optional**. Disable with `set_enable_config_change_requests(false)` and `set_enable_symbol_change_requests(false)`.
+Config change and symbol change support are **optional**. Disable with `set_enable_config_change_requests(false)` and `set_enable_symbol_change_requests(false)`. A config change is refused then, with an answer to the server; a symbol change is ignored.
 
 ### Config change
 
@@ -648,9 +798,9 @@ Config change and symbol change support are **optional**. Disable with `set_enab
 ### Symbol change
 
 1. **Request:** Server sends `session_symbols_change_request`: `{ "id": "...", "request": [ { "symbol": "EURUSD", "active_to_trade": true/false }, ... ] }`.
-2. **SDK:** For each item calls `SymbolSelect(symbol_name, requested_active)`, updates internal list, builds result, fires `on_symbol_changed` event.
+2. **SDK:** For each item asks your [symbol gate](#itmkr_symbolgate-interface), if you registered one. A symbol that is switched on is selected in the terminal. Then updates internal list, builds result, fires `on_symbol_changed` event for each change that was accepted. Per-item `accepted`, `applied_active_to_trade` or `error_code`/`error_message`: `SYMBOL_NOT_TRADED` (your gate refused), `SYMBOL_UNAVAILABLE` (the terminal does not have it), `SYMBOL_NOT_FOUND` (not in this session).
 3. **Response:** SDK sends result in `symbols_change_results` on the **next** heartbeat.
-4. **Vendor:** Optionally override `on_symbol_changed()` to react (e.g. close positions when a symbol is disabled).
+4. **Vendor:** Optionally register a gate with `set_symbol_gate()` to decide, and override `on_symbol_changed()` to react (e.g. close positions when a symbol is disabled). The SDK keeps the symbol list, but it does not stop your own code from trading a symbol that was switched off.
 
 ---
 
@@ -663,14 +813,25 @@ Defined in `Core/CSDKConstants.mqh`:
 // ("TheMarketRoboSDK/<version>") and /robot/start's "sdk_version" read it.
 #define TMKR_SDK_VERSION "<major>.<minor>.<patch>"
 
-// API Configuration (no trailing slash; endpoints are concatenated, e.g. base_url + "/robot/start")
-#define SDK_API_BASE_URL "https://api.themarketrobo.com"
+// UUID Length
+#define TMKR_UUID_LENGTH 36
 
-// Default Values
-#define SDK_DEFAULT_TOKEN_REFRESH_THRESHOLD 60   // Seconds before token expiry to refresh
-#define SDK_DEFAULT_HEARTBEAT_INTERVAL 60       // Fallback heartbeat interval (seconds)
-#define SDK_MAX_HEARTBEAT_INTERVAL 300          // Max heartbeat interval (seconds)
-#define SDK_DEFAULT_MAX_HEARTBEAT_FAILURE_INTERVALS 3  // Consecutive failures before removal
+// API Configuration (no trailing slash; endpoints are concatenated, e.g. base_url + "/robot/start")
+#define TMKR_API_BASE_URL "https://api.themarketrobo.com"
+
+// Token refresh
+#define TMKR_DEFAULT_TOKEN_REFRESH_THRESHOLD 60    // Seconds before token expiry to refresh
+#define TMKR_TOKEN_REFRESH_RETRY_SECONDS 30        // A refresh that failed is tried again after this time
+#define TMKR_TOKEN_REFRESH_GRACE_SECONDS 300       // ... until this long after the token's end
+
+// Start while all sessions of the licence are in use
+#define TMKR_START_RETRY_SECONDS 60                // It is tried again after this time
+#define TMKR_START_WAIT_SECONDS 420                // ... for this long
+
+// Heartbeat
+#define TMKR_DEFAULT_HEARTBEAT_INTERVAL 60         // Fallback heartbeat interval (seconds)
+#define TMKR_MAX_HEARTBEAT_INTERVAL 300            // Max heartbeat interval (seconds)
+#define TMKR_DEFAULT_MAX_HEARTBEAT_FAILURE_INTERVALS 3  // Intervals without a heartbeat that succeeds, before removal
 
 // Trade report (since v1.6.0): the most one heartbeat carries
 #define TMKR_MAX_DEALS_PER_HEARTBEAT 50
@@ -679,30 +840,30 @@ Defined in `Core/CSDKConstants.mqh`:
 // HTTP
 #define TMKR_HTTP_TIMEOUT 5000  // 5 seconds
 
-// UUID Length
-#define SDK_UUID_LENGTH 36
-
 // Error Codes (for config/symbol change result reporting)
-#define SDK_ERROR_INVALID_VALUE     "INVALID_VALUE"
-#define SDK_ERROR_OUT_OF_RANGE      "OUT_OF_RANGE"
-#define SDK_ERROR_FIELD_NOT_FOUND   "FIELD_NOT_FOUND"
-#define SDK_ERROR_READ_ONLY_FIELD   "READ_ONLY_FIELD"
-#define SDK_ERROR_SYMBOL_NOT_FOUND  "SYMBOL_NOT_FOUND"
-#define SDK_ERROR_SYMBOL_UNAVAILABLE "SYMBOL_UNAVAILABLE"
-#define SDK_ERROR_TRADING_DISABLED  "TRADING_DISABLED"
+#define TMKR_ERROR_INVALID_VALUE      "INVALID_VALUE"
+#define TMKR_ERROR_OUT_OF_RANGE       "OUT_OF_RANGE"
+#define TMKR_ERROR_FIELD_NOT_FOUND    "FIELD_NOT_FOUND"
+#define TMKR_ERROR_READ_ONLY_FIELD    "READ_ONLY_FIELD"
+#define TMKR_ERROR_SYMBOL_NOT_FOUND   "SYMBOL_NOT_FOUND"
+#define TMKR_ERROR_SYMBOL_UNAVAILABLE "SYMBOL_UNAVAILABLE"
+#define TMKR_ERROR_TRADING_DISABLED   "TRADING_DISABLED"
+#define TMKR_ERROR_SYMBOL_NOT_TRADED  "SYMBOL_NOT_TRADED"
 
 // Change Result Status (for heartbeat config/symbol results)
-#define SDK_STATUS_ALL_ACCEPTED       "all_accepted"
-#define SDK_STATUS_ALL_REJECTED      "all_rejected"
-#define SDK_STATUS_PARTIALLY_ACCEPTED "partially_accepted"
+#define TMKR_STATUS_ALL_ACCEPTED       "all_accepted"
+#define TMKR_STATUS_ALL_REJECTED       "all_rejected"
+#define TMKR_STATUS_PARTIALLY_ACCEPTED "partially_accepted"
 ```
+
+These names with `SDK_` instead of `TMKR_` (`SDK_API_BASE_URL`, `SDK_EVENT_CONFIG_CHANGED`, `ENUM_SDK_SESSION_STATE`, …), as earlier editions of this page printed them, are aliases and compile too.
 
 ---
 
 ## Session States
 
 ```cpp
-enum ENUM_SDK_SESSION_STATE
+enum ENUM_TMKR_SESSION_STATE
 {
     SDK_SESSION_NONE,       // No session
     SDK_SESSION_STARTING,   // Session is being started
@@ -720,14 +881,14 @@ enum ENUM_SDK_SESSION_STATE
 ## Product Types
 
 ```cpp
-enum ENUM_SDK_PRODUCT_TYPE
+enum ENUM_TMKR_PRODUCT_TYPE
 {
     PRODUCT_TYPE_ROBOT,      // Expert Advisor (EA)
     PRODUCT_TYPE_INDICATOR   // Custom Indicator
 };
 
-#define SDK_PRODUCT_TYPE_ROBOT     "robot"
-#define SDK_PRODUCT_TYPE_INDICATOR "indicator"
+#define TMKR_PRODUCT_TYPE_ROBOT     "robot"
+#define TMKR_PRODUCT_TYPE_INDICATOR "indicator"
 ```
 
 ---
@@ -735,7 +896,7 @@ enum ENUM_SDK_PRODUCT_TYPE
 ## Heartbeat States
 
 ```cpp
-enum ENUM_SDK_HEARTBEAT_STATE
+enum ENUM_TMKR_HEARTBEAT_STATE
 {
     SDK_HEARTBEAT_IDLE,             // Waiting for next heartbeat
     SDK_HEARTBEAT_SENDING,          // Heartbeat is being sent
@@ -750,18 +911,23 @@ enum ENUM_SDK_HEARTBEAT_STATE
 
 ### Initialization Errors
 
-- `"Invalid robot_version_uuid"` - UUID must be exactly 36 characters
-- `"API Key is required"` - Customer must provide API key
-- `"Robot configuration is not valid"` - Config object is NULL
-- `"Failed to start SDK session"` - Network or auth error. **For local testing**, use an API key from a **test license** generated in your Vendor Portal and ensure `https://api.themarketrobo.com` is in MT5's Allow WebRequest list.
+- `"Invalid robot_version_uuid"` (`TMKR-1001`) - UUID must be exactly 36 characters
+- `"API Key is required"` (`TMKR-1002`) - Customer must provide API key
+- `"Robot configuration is not valid"` (`TMKR-1003`) - Config object is NULL
+- `"Could not connect to TheMarketRobo service"` (`TMKR-3020`) - No HTTP response. For an EA, ensure `https://api.themarketrobo.com` is in the terminal's Allow WebRequest list.
+- `"Allow DLL imports" is off` (`TMKR-3010`, Indicators on MetaTrader 4) - The customer adds the indicator again with that setting ticked. MetaTrader 5 does not start such an indicator at all; its Experts log has the terminal's own line, `<program name> DLL loading is not allowed`.
+- A start that the server refuses has the server's reason: see the table at [get_start_refusal](#get_start_refusal--get_start_refusal_code). **For local testing**, use an API key from a **test license** generated in your Vendor Portal.
 
 ### Runtime Errors
 
-- **Robots:** Authentication failures trigger automatic EA removal (`ExpertRemove()`). Token expiration triggers proactive refresh (threshold from `SDK_DEFAULT_TOKEN_REFRESH_THRESHOLD` or `set_token_refresh_threshold`).
-- **Indicators (MQL5):** On auth failure or token refresh failure the SDK removes the indicator from the chart using `ChartIndicatorDelete()`.
-- **Indicators (MQL4):** On auth failure or token refresh failure the SDK applies a 3-layer secure termination: (1) tries `ChartIndicatorDelete` — works for self-deletion on many MT4 builds; (2) if removal fails, functionally kills the indicator — hides all draws, blocks `OnCalculate`, renames to "TMR: DISABLED"; (3) writes a persistent kill file so the indicator cannot restart on timeframe change. The user must manually remove the dead indicator from the chart.
-- Network issues are handled with retry logic (e.g. heartbeat 409 sequence sync).
-- Invalid configurations are rejected with detailed messages; session may not become active if initial config validation fails (Robots only).
+- **A heartbeat fails:** The SDK sends it again one interval later. When no heartbeat has succeeded for three intervals (180 seconds with the usual interval of 60 seconds), the customer is told that the connection was lost (`TMKR-4002`) and the product leaves the chart.
+- **A token refresh fails:** It is tried again every 30 seconds, until 300 seconds after the token's end. A refresh that the server refuses ends the session at once, with the server's reason (`TMKR-6002`).
+- **All sessions of the licence are in use at the start:** The start is tried again every 60 seconds for 7 minutes (`TMKR-4004`).
+- **Robots** leave the chart with `ExpertRemove()`.
+- **Indicators** leave it with `ChartIndicatorDelete()`. When the terminal does not take the indicator off (this happens on MQL4), the SDK stops it in place: it hides all draws, blocks `OnCalculate`, renames it to "TMR: DISABLED" and writes a kill file, so that it cannot restart on a timeframe change. The user then removes it from the chart.
+- Invalid configurations are rejected with detailed messages. A Robot that cannot use the settings the server sends at the start does not start (`TMKR-9010`).
+
+The full account, with what each failure means for a running robot: [When the Connection Fails](api/important-notes.md#when-the-connection-fails).
 
 ### Best Practices
 

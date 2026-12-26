@@ -325,7 +325,7 @@ The SDK coordinates termination across all communication layers:
 ### Developer Integration
 
 **Manual Termination:**
-Call `m_sdk_context.terminate("<text>")` in your class: the text is the reason the customer and the server read. The SDK handles:
+Call `m_sdk_context.terminate("<text>")` in your class: the text is the reason the customer and the server read. Test the pointer first (`CheckPointer(m_sdk_context) != POINTER_INVALID`), because the Strategy Tester runs without a session. The SDK handles:
 - Final statistics collection
 - Server notification
 - Taking the product off the chart, at its next step (about a second later at most)

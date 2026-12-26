@@ -15,7 +15,7 @@ To check which SDK version is loaded:
 2. Look in the Experts log for a line starting:
 
    ```
-   SDK Info: TheMarketRobo SDK v1.1.0 | platform=mt5 | flags=[...] | ...
+   SDK Info: TheMarketRobo SDK v<version> | platform=<mt4 or mt5> | flags=[...] | ...
    ```
 
 3. If you see `v1.0.x` or no version line at all, your SDK headers are
@@ -47,7 +47,7 @@ When the SDK detects Strategy Tester and successfully shorts out the
 HTTP/auth lifecycle, you should see two consecutive log lines:
 
 ```
-SDK Info: TheMarketRobo SDK v1.1.0 | platform=mt5 | flags=[MQL_TESTER=1, MQL_OPTIMIZATION=0, MQL_VISUAL_MODE=0, MQL_FRAME_MODE=0, MQL_FORWARD=0] | TMR_IsInTester=1 | matched_signal=MQL_TESTER
+SDK Info: TheMarketRobo SDK v<version> | platform=mt5 | flags=[MQL_TESTER=1, MQL_OPTIMIZATION=0, MQL_VISUAL_MODE=0, MQL_FRAME_MODE=0, MQL_FORWARD=0] | TMR_IsInTester=1 | matched_signal=MQL_TESTER
 SDK Info: Strategy Tester detected (mode=tester) — running in offline mode. No authentication, no HTTP, no heartbeats. Your robot logic will execute normally; SDK lifecycle is bypassed.
 ```
 

@@ -106,8 +106,10 @@ and that `final_stats.total_trades` is the session's closed-deal count. And so i
 `tools/test-sdk-identity.sh` (v1.5.0): `TMKR_SDK_VERSION` is the only place the version is
 written (no version-shaped string literal in `Services/`; the WinINet user agent and
 `/robot/start`'s top-level `sdk_version` read the define), a started robot shows the server's
-`MAGIC_NUMBER_IN_USE` start warning as a user error, and the default log level is
-`TMKR_LOG_ERROR`. The wrapper's required `sdk-version-consistency` job checks the literal rule
+`MAGIC_NUMBER_IN_USE` start warning as a user error, the default log level is
+`TMKR_LOG_ERROR`, and every macro, function, variable and type of the headers has a name of the
+SDK's own (`TMKR…`, `TMR_…`, `SDK…`): the headers are included as text, so a general name could
+meet one of the product's. The wrapper's required `sdk-version-consistency` job checks the literal rule
 again from its side of the gitlink. And so is `deal-reporting`, `tools/test-deal-reporting.sh`
 (v1.6.0), which **runs** the SDK: `tools/simulator/mql2cpp.py` translates the headers
 into C++, `terminal.hpp` stands in for the terminal, and `deal-reporting.cpp` drives a robot against a
@@ -117,6 +119,10 @@ acknowledges it, and that the trades change nothing else the robot sends. It tak
 seconds and needs `clang++` and `python3` (without them: NOTE).
 When the SDK starts to use a terminal function the simulator lacks, `clang++` names it: add it to
 `terminal.hpp`.
+And so is `docs`, `tools/test-docs.sh`, which holds `README.md` and `docs/` to the headers: names and
+their values, the `TMR_SDK_DISABLED` switch, every public method in the reference, include paths,
+quoted messages, links, and after which times the SDK tries again and gives up. **A renamed method, a
+changed default or a reworded message is a change of the documents too, in the same commit.**
 And so is `licence-redproof`, `tools/test-gate-licence-files.sh`
 (gap 17 B2): it copies the tree to a scratch repo and breaks one thing at a time — each file the
 licence gate requires removed once, each of its rules broken once, its allowed exceptions in both
@@ -128,8 +134,12 @@ commit. The push trigger in `ci.yml` has no `paths-ignore`, because this gate re
 **`session-lifecycle` is the other test that runs the SDK, and a step of a required job.** In the same
 simulator, whose clocks a case sets, `tools/test-session-lifecycle.sh` takes a robot and an indicator, in
 both dialects, through the life of a session against `tools/simulator/server.hpp`, whose answers a case
-scripts: a start, heartbeats, a token refresh, a config change, a termination, a clean end, a restart, a
-connection lost and found again, and a change to summer time. It takes about ten seconds. **A change of
+scripts: a start, heartbeats, a token refresh, a config change of every type, a termination, a clean end,
+a restart, a connection lost and found again, and a change to summer time. The same cases cover a start
+that waits for a free session, a refresh that fails or is refused, the product's own end, time zones, a
+clock that is wrong or set, an indicator's two copies in either load order, a file that cannot be deleted,
+a closed market, a change of the trading account, names in any language, and DLL imports that are off. It
+takes ten to thirty seconds. **A change of
 what the SDK sends, or of when it sends it, starts there with a case that fails:** the top of
 `tools/simulator/session-lifecycle.cpp` says how to write one.
 
@@ -143,11 +153,12 @@ section **in the same PR**. Full fleet contract: hub's `.claude/rules/local-veri
 - `TMR_Platform.mqh` — MQL4/MQL5 compatibility layer (sentinels, wrappers, guards)
 - `TMR_AutoWire.mqh` — boilerplate-elimination macros for event-handler wiring
 - `CTheMarketRobo_Base.mqh` / `CTheMarketRobo_Bot_Base.mqh` — public entry-point classes
-- `Core/` — managers + `CSDKContext` (service container) + `CSDKConstants` (`SDK_ENABLED` toggle) + generated error catalog
+- `Core/` — managers + `CSDKContext` (service container) + `CSDKConstants` (the version with its change list, the `TMR_SDK_DISABLED` switch, the defaults) + generated error catalog
 - `Services/` — `CHttpService`, `CWinINetHttpService`, `CDataCollectorService`, `Json.mqh` (CJAVal)
 - `Models/` — pure data structs (`CConfigField`, `CConfigSchema`, `CSessionSymbol`, `CFinalStats`)
-- `Interfaces/IRobotConfig.mqh` — abstract base for vendor config
+- `Interfaces/` — `IRobotConfig.mqh`, the abstract base for vendor config, and `ITMKR_SymbolGate.mqh`, a robot's own answer to a symbol change (optional)
 - `Utils/` — `CSDKLogger`, `CSDKUserErrors`, `CSDK_Events`
+- `TMKR_Compat.mqh` — the names of before the 2026 rename, as macros for the new ones; the last include, so that vendor code of any age compiles
 - `docs/` — `API_REFERENCE.md`, `MQL4_CROSS_PLATFORM.md`, `STRATEGY_TESTER_GUIDE.md`, integration booklets, schemas
 
 ## Detailed guides (`.claude/rules/`)
@@ -181,7 +192,10 @@ The tool uses the same SDK patterns documented here. When modifying SDK classes 
 ## Key Things to Know
 
 - **Log level for production**: Final products must set `SDK_LOG_ERROR` before `on_init()`. Debug/info logging is for development only. Since v1.5.0 `SDK_LOG_ERROR` is also the default (`Utils/CSDKLogger.mqh`), so a product that sets nothing is quiet; setting it explicitly still matters for a product built against an older SDK.
-- **Indicator DLL requirement**: End users must enable "Allow DLL imports" for indicators. EAs that
+- **Indicator DLL requirement**: End users must enable "Allow DLL imports" for indicators. Without it
+  MetaTrader 5 does not load the indicator (its own line in the Experts log says so, and no SDK code
+  runs); MetaTrader 4 starts it, and the SDK names the setting (`TMKR-3010`) and takes it off the chart.
+  EAs that
   define `TMKR_NO_WININET` before the include need no DLLs — the macro compiles out
   `CWinINetHttpService.mqh`, so the `wininet.dll` / `kernel32.dll` `#import` blocks never reach the
   binary and the terminal stops reporting the EA as needing DLL imports. Without the macro an EA

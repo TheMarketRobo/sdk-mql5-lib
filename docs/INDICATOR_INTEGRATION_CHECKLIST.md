@@ -10,7 +10,7 @@ This checklist is for programmers who have integrated the TheMarketRobo SDK into
 
 - [SDK Integration Booklet](SDK_INTEGRATION_BOOKLET.md) — Indicator quick start (§6.5), DLL usage (§17), lifecycle
 - [API Reference](API_REFERENCE.md) — `CTheMarketRobo_Base` (indicator constructor, `on_init(api_key)`, `on_calculate`)
-- [Programmer Obligations](../PROGRAMMER_OBLIGATIONS.md) — Mandatory branding, log level, prohibited conduct
+- [Programmer Obligations](PROGRAMMER_OBLIGATIONS.md) — Mandatory branding, log level, prohibited conduct
 - [README (docs)](README.md) — Architecture, indicator vs robot, DLL requirement
 
 ---
@@ -38,9 +38,9 @@ Use this section to confirm the integration matches the SDK contract for indicat
   API key is provided via an input (e.g. `input string InpApiKey = "";`). Not hardcoded.
 
 - [ ] **OnInit**  
-  Creates indicator instance, then calls `indicator.on_init(InpApiKey)`.  
+  Creates indicator instance, tells it the indicator's name on the chart and the number of its plots (`set_indicator_short_name()`, `set_indicator_buffer_count()`), then calls `indicator.on_init(InpApiKey)`.  
   No magic number passed.  
-  Returns `INIT_SUCCEEDED` / `INIT_FAILED` (or `INIT_PARAMETERS_INCORRECT` if API key empty).
+  Returns `INIT_SUCCEEDED` / `INIT_FAILED` (or `INIT_PARAMETERS_INCORRECT` if API key empty, except in the Strategy Tester, which needs no key: `TMR_IsInTester()`).
 
 - [ ] **OnDeinit**  
   Calls `indicator.on_deinit(reason)` then `delete indicator` and sets pointer to `NULL`.
@@ -73,7 +73,7 @@ Must be satisfied before distributing the indicator to customers.
   SDK log level is set to **`SDK_LOG_ERROR`** (errors only).  
   Use `SDKSetLogLevel(SDK_LOG_ERROR)` or `indicator.set_log_level(SDK_LOG_ERROR)` before `on_init()`, or an input with default `SDK_LOG_ERROR`.  
   Higher verbosity (`SDK_LOG_ALL`, `SDK_LOG_INFO`, `SDK_LOG_WARNING`) is used only during development.  
-  See [PROGRAMMER_OBLIGATIONS.md §4.12](../PROGRAMMER_OBLIGATIONS.md).
+  See [PROGRAMMER_OBLIGATIONS.md §4.12](PROGRAMMER_OBLIGATIONS.md).
 
 - [ ] **Product identification**  
   No vendor or third-party names, links, or URLs in the indicator (UI, comments, alerts, objects).  
@@ -94,10 +94,10 @@ Must be satisfied before distributing the indicator to customers.
   No `ShellExecuteW` or other means to open a browser or executable to any URL other than the sole permitted one (and only where necessary for product identification).
 
 - [ ] **SDK not bypassed for platform distribution**  
-  The version distributed via or in connection with The Market Robo platform does **not** have the SDK disabled (e.g. `SDK_ENABLED` commented out) for the purpose of avoiding session/heartbeat/licensing.
+  The version distributed via or in connection with The Market Robo platform does **not** have the SDK disabled (`TMR_SDK_DISABLED` is not defined).
 
 - [ ] **SDK source unchanged**  
-  No modification to SDK files (e.g. `CSDKConstants.mqh`, `SDK_API_BASE_URL`) to redirect traffic or change platform identity.
+  No modification to SDK files (e.g. `CSDKConstants.mqh`, `TMKR_API_BASE_URL`) to redirect traffic or change platform identity.
 
 ---
 
@@ -107,14 +107,14 @@ Indicators use Windows DLLs for HTTP; EAs do not.
 
 - [ ] **Allow DLL imports**
   Documented or communicated to the user: for the indicator to connect, **”Allow DLL imports”** must be checked in MetaTrader 4 or MetaTrader 5 (indicator **Properties → Common** tab).
-  Verified that when unchecked, the failure is clear (e.g. session does not start; Experts tab shows relevant error).
+  Verified what the customer sees when it is unchecked ([5.3](#53--dll-imports-disabled-indicator-only)).
 
 - [ ] **DLLs used**
   Acknowledged that the SDK uses `kernel32.dll` and `wininet.dll` only when running as an indicator (see [README](../README.md), [SDK_INTEGRATION_BOOKLET.md §17](SDK_INTEGRATION_BOOKLET.md)).
 
 ---
 
-## Part 4 — Test license and allowed URL
+## Part 4 — Test license and API URL
 
 All connection tests must use a **test license** against the production API (`https://api.themarketrobo.com`); the Strategy Tester needs no key.
 
@@ -124,8 +124,7 @@ All connection tests must use a **test license** against the production API (`ht
 
 - [ ] **API URL**  
   The API base URL is **`https://api.themarketrobo.com`** (no trailing slash).  
-  MT5 **Tools → Options → Expert Advisors** has this URL added under **“Allow WebRequest for listed URL”** (or equivalent).  
-  Note: For indicators, HTTP is done via DLL (wininet); the allowed list may still be relevant depending on your MT5 build. Ensure no request is blocked.
+  An indicator does not use MetaTrader's list **“Allow WebRequest for listed URL”**: that list is for `WebRequest()`, and an indicator sends its requests via DLL (wininet). Ensure that no firewall or proxy on the computer blocks the terminal.
 
 ---
 
@@ -137,7 +136,7 @@ Test each scenario with the indicator attached and **Allow DLL imports** enabled
 
 - [ ] **Valid test API key, DLL allowed**  
   Attach indicator with correct test license API key.  
-  **Expected:** Session starts; Experts tab shows success (e.g. “SDK session started successfully!” or equivalent).  
+  **Expected:** Session starts. With `SDKSetLogLevel(SDK_LOG_INFO)` before `on_init()`, the Experts tab shows `SDK Info: Session started successfully!`; at the customers' level, `SDK_LOG_ERROR`, it shows no error.  
   No `INIT_FAILED` or session start error.
 
 - [ ] **Heartbeats**  
@@ -157,26 +156,46 @@ Test each scenario with the indicator attached and **Allow DLL imports** enabled
 
 - [ ] **Invalid API key**  
   Use an invalid or expired key (e.g. random string or wrong key).  
-  **Expected:** Session start fails; SDK reports failure (e.g. “Failed to start SDK session” or similar).  
+  **Expected:** Session start fails; the alert names the reason (e.g. “API key not recognized.”, `TMKR-2001`).  
   Indicator does not run with an active session.
 
 ### 5.3 — DLL imports disabled (indicator only)
 
 - [ ] **DLL imports unchecked**  
   Attach indicator with valid test API key but **uncheck “Allow DLL imports”** in indicator Properties → Common.  
-  **Expected:** HTTP requests fail (no `WebRequest()` in indicators); session does not start.  
-  Experts tab shows error from HTTP layer (e.g. CWinINetHttpService or equivalent).  
+  **Expected on MetaTrader 5:** The terminal does not start the indicator. The Experts tab has the terminal's own line, `<program name> DLL loading is not allowed`, and nothing is drawn.  
+  **Expected on MetaTrader 4:** The alert says that the indicator cannot connect while “Allow DLL imports” is off (`TMKR-3010`), and the indicator leaves the chart.  
   Re-checking “Allow DLL imports” and re-attaching allows session to start.
 
 ### 5.4 — Network and server behaviour
 
 - [ ] **API reachable**  
   With valid test key and DLL allowed, session starts and heartbeats continue.  
-  **Expected:** No 4060 or “URL not allowed” type errors when the API URL is correctly allowed.
+  **Expected:** No `Heartbeat failed` line in the Experts tab.
+
+- [ ] **Short loss of the connection**  
+  Cut the network for a minute, then connect it again.  
+  **Expected:** The indicator stays on the chart. The Experts tab may show `Heartbeat failed` lines; the session goes on after the connection is back.
+
+- [ ] **Long loss of the connection**  
+  Cut the network for more than three heartbeat intervals (180 seconds at the default).  
+  **Expected:** The alert says `Connection lost.` (`TMKR-4002`), and the indicator leaves the chart.
 
 - [ ] **Token refresh**  
   Let the session run at least until the first token refresh (see SDK constants for threshold, e.g. 60 s before expiry).  
   **Expected:** No “Token refresh failed” or session drop due to expiry; session stays active.
+
+- [ ] **Another time zone**  
+  Set the computer to another time zone, attach the indicator, then change the chart's timeframe.  
+  **Expected:** One session only (`/robot/start` is sent once): the indicator goes on in it, and heartbeats go on.
+
+- [ ] **A clock that is set back**  
+  Set the computer's clock back by one hour while the session runs.  
+  **Expected:** Heartbeats go on at the same pace; session stays active.
+
+- [ ] **Another trading account**  
+  With the indicator on the chart, log in to another trading account.  
+  **Expected:** The session of the first account ends, and one for the new account starts within a minute.
 
 - [ ] **Graceful shutdown**  
   Remove the indicator from the chart (or close the chart).  
@@ -185,16 +204,17 @@ Test each scenario with the indicator attached and **Allow DLL imports** enabled
 ### 5.5 — Server-requested termination (indicator)
 
 - [ ] **Termination request**  
-  If the platform supports sending a termination request to the indicator (e.g. via heartbeat response), trigger it during a test.  
-  **Expected:** SDK receives termination request; for indicators the SDK **stops the timer** (`EventKillTimer()`) and alerts/informs the user to remove the indicator.  
-  **Not** `ExpertRemove()` (that is for EAs only).  
+  End the session from the dashboard while the indicator runs. The SDK hears of it with its next heartbeat.  
+  **Expected:** The alert says `Session stopped by server. The indicator will be removed from the chart.` (`TMKR-6001`), and the SDK takes the indicator off the chart (`ChartIndicatorDelete()`, **not** `ExpertRemove()`, which is for EAs only).  
+  Where the terminal does not allow that (some MetaTrader 4 builds), the indicator draws nothing any more, its name becomes `TMR: DISABLED`, and it does not start again until somebody removes it from the chart.  
   Session end is reported to the server.
 
 ### 5.6 — Multiple instances and reattach
 
 - [ ] **Two charts**  
-  Attach the same indicator to two different charts (same or different symbols), each with the same test API key (if the platform allows).  
-  **Expected:** Each instance starts its own session; no cross-chart crash or shared state; both send heartbeats.
+  Attach the same indicator to two different charts (same or different symbols), each with the same test API key. Each chart takes one session of the license.  
+  **Expected:** Each instance starts its own session; no cross-chart crash or shared state; both send heartbeats.  
+  When the license has only one session, the second indicator draws while it waits: after about ten seconds it says that all sessions are in use (`TMKR-4004`), and it starts by itself when the first one is removed within 7 minutes.
 
 - [ ] **Reattach**  
   Remove indicator, then attach again with the same test key.  
@@ -203,9 +223,9 @@ Test each scenario with the indicator attached and **Allow DLL imports** enabled
 ### 5.7 — Standalone build (SDK disabled)
 
 - [ ] **SDK disabled build**  
-  Comment out `#define SDK_ENABLED` in `Core/CSDKConstants.mqh`, recompile, run indicator (with or without API key).  
+  Put `#define TMR_SDK_DISABLED` before the include of the SDK in your own file, recompile, run indicator (with or without API key).  
   **Expected:** `on_init(api_key)` returns `INIT_SUCCEEDED` immediately; no network calls; no DLL usage; indicator logic still runs.  
-  Use this only for non-platform builds (e.g. standalone); do **not** distribute this build as the platform-connected product.
+  Use this only for non-platform builds (e.g. standalone); do **not** distribute this build as the platform-connected product. Remove the line again afterwards.
 
 ---
 
@@ -235,4 +255,4 @@ Test each scenario with the indicator attached and **Allow DLL imports** enabled
 
 ---
 
-*This checklist is part of the TheMarketRobo SDK documentation. For legal obligations, see [PROGRAMMER_OBLIGATIONS.md](../PROGRAMMER_OBLIGATIONS.md).*
+*This checklist is part of the TheMarketRobo SDK documentation. For legal obligations, see [PROGRAMMER_OBLIGATIONS.md](PROGRAMMER_OBLIGATIONS.md).*

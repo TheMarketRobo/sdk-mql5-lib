@@ -12,10 +12,10 @@ This guide will help you create your first trading robot using TheMarketRobo SDK
 - Valid TheMarketRobo API key
 - Robot version UUID from TheMarketRobo platform
 - Basic MQL4 or MQL5 knowledge
-- **Indicators only:** "Allow DLL imports" must be enabled in MT4/MT5 (the SDK uses `kernel32.dll` and `wininet.dll` for HTTP communication in indicators; EAs use the built-in `WebRequest()` instead, and since v1.4.1 an EA that defines `TMKR_NO_WININET` before the include ships with no DLL imports at all)
+- **Indicators only:** "Allow DLL imports" must be enabled in MT4/MT5, because the SDK uses `kernel32.dll` and `wininet.dll` for HTTP communication in indicators. EAs use the built-in `WebRequest()` instead ([DLL Imports](#dll-imports))
 
 > **Programmer obligations (required)**  
-> You must not include any name, link, or address that redirects customers to the vendor or any third party. The product must always be identified as **The Market Robo** with the sole URL **https://www.themarketrobo.com/**. You must not implement any function or behaviour that triggers after a certain time or condition (e.g. alerts or messages) that introduce or promote third parties or other programmers. See [PROGRAMMER_OBLIGATIONS.md](../PROGRAMMER_OBLIGATIONS.md) for the full list and legal effect.
+> You must not include any name, link, or address that redirects customers to the vendor or any third party. The product must always be identified as **The Market Robo** with the sole URL **https://www.themarketrobo.com/**. You must not implement any function or behaviour that triggers after a certain time or condition (e.g. alerts or messages) that introduce or promote third parties or other programmers. See [PROGRAMMER_OBLIGATIONS.md](PROGRAMMER_OBLIGATIONS.md) for the full list and legal effect.
 
 **For local testing:** Generate a new **test license** from your Vendor Portal and use its API key with the production API (`https://api.themarketrobo.com`); the Strategy Tester needs no key. Do not use production licenses for development.
 
@@ -166,9 +166,6 @@ input long   InpMagicNumber = 12345;   // Magic Number
 //--- Programmer-defined robot version UUID
 #define ROBOT_VERSION_UUID "550e8400-e29b-41d4-a716-446655440000"
 
-//--- Global variables
-CMyRobot* robot = NULL;
-
 //+------------------------------------------------------------------+
 //| Expert Advisor Class                                             |
 //+------------------------------------------------------------------+
@@ -218,13 +215,19 @@ public:
     }
 
 private:
+    // An example rule that reads the same in MQL4 and MQL5: the last closed bar is above
+    // the mean of the 20 bars before it. Put your own in its place.
     bool is_buy_signal()
     {
-        double ma = iMA(Symbol(), PERIOD_H1, 20, 0, MODE_SMA, PRICE_CLOSE);
-        double price = iClose(Symbol(), PERIOD_H1, 0);
-        return price > ma;
+        double sum = 0;
+        for(int i = 2; i < 22; i++)
+            sum += iClose(Symbol(), PERIOD_H1, i);
+        return iClose(Symbol(), PERIOD_H1, 1) > sum / 20;
     }
 };
+
+//--- Global variables
+CMyRobot* robot = NULL;
 
 //+------------------------------------------------------------------+
 //| MQL4/MQL5 Entry Points (identical on both platforms)             |
@@ -236,9 +239,9 @@ int OnInit()
         return INIT_FAILED;
 
     // Optional: Configure SDK features (config/symbol change support are optional)
-    robot.set_enable_config_change_requests(true);   // set false to ignore remote config changes
-    robot.set_enable_symbol_change_requests(true);  // set false to ignore remote symbol changes
-    robot.set_token_refresh_threshold(300);
+    robot.set_enable_config_change_requests(true);   // set false to refuse remote config changes
+    robot.set_enable_symbol_change_requests(true);   // set false to ignore remote symbol changes
+    robot.set_token_refresh_threshold(60);           // seconds before the token ends (60 is the default)
 
     // Initialize with customer inputs
     return robot.on_init(InpApiKey, InpMagicNumber);
@@ -281,7 +284,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
    - Replace `ROBOT_VERSION_UUID` in your code
 
 2. **Ensure the SDK is available:**
-   - This repo uses the SDK as a submodule at `Include/themarketrobo`. Clone with `--recursive` or run `git submodule update --init --recursive`.
+   - The sample library [mql5-sample-lib](https://github.com/TheMarketRobo/mql5-sample-lib) holds the SDK as a submodule at `Include/themarketrobo`. Clone it with `--recursive` or run `git submodule update --init --recursive`.
    - The correct include path is `#include <themarketrobo/TheMarketRobo_SDK.mqh>` (folder name is lowercase).
 
 3. **Compile the Expert Advisor:**
@@ -299,7 +302,9 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
 
 2. **Monitor the logs:**
    - Check the Experts tab for messages
-   - Look for "SDK session started successfully!"
+   - The SDK prints its version first: `SDK Info: TheMarketRobo SDK v<version> | platform=<mt4 or mt5> | …`
+   - While you develop, call `SDKSetLogLevel(SDK_LOG_INFO);` before `on_init()` and look for `SDK Info: Session started successfully!`. At the default level (`SDK_LOG_ERROR`, the one for your customers) that line is not printed
+   - A start that fails tells the reason in an alert, at every level ([Troubleshooting](#troubleshooting))
 
 ### What's Different from the Old API?
 
@@ -307,7 +312,7 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
 |---------|---------|
 | `on_init(api_key, version, magic, base_url)` | `on_init(api_key, magic_number)` |
 | `Irobot_Config` with manual validation | `IRobotConfig` with schema-based validation |
-| base_url as parameter | SDK_API_BASE_URL constant |
+| base_url as parameter | TMKR_API_BASE_URL constant |
 | Constructor takes config pointer | Constructor takes UUID + config pointer |
 
 ### Parameter Responsibilities
@@ -333,19 +338,31 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
 - UUID must be exactly 36 characters
 - Format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
-**"Failed to start SDK session"**
-- Check your API key is correct
-- **For local testing:** Use an API key from a **test license** generated in your Vendor Portal, and ensure the API URL (`https://api.themarketrobo.com`) is in MT4/MT5's Allow WebRequest list
+An alert of the SDK starts with a code. `https://themarketrobo.com/problems/<code>` explains it.
+
+**"Could not connect to TheMarketRobo service"** (`TMKR-3020`)
+- For an EA, ensure the API URL (`https://api.themarketrobo.com`) is in MT4/MT5's Allow WebRequest list
 - Verify internet connection
 
-**"Schema not initialized"**
-- Ensure `define_schema()` is called in constructor
+**"API key not recognized"** (`TMKR-2001`)
+- Check your API key is correct
+- **For local testing:** Use an API key from a **test license** generated in your Vendor Portal
+
+**"Maximum concurrent sessions reached"** (`TMKR-4004`)
+- Stop the product on the other chart or terminal that uses the same license
+- Or wait: the SDK tries the start again every 60 seconds for 7 minutes, and a session that nobody ended closes by itself in that time
+
+**"Connection lost"** (`TMKR-4002`)
+- No heartbeat has succeeded for three intervals (180 seconds). The SDK had tried again until then: see [When the Connection Fails](api/important-notes.md#when-the-connection-fails)
+
+**A config change is refused with "Field not found"**
+- Ensure `define_schema()` is called in constructor, and that it adds the field
 
 ## Full Example (Expert Advisor)
 
 See the complete EA example in:
-- `docs/README.md` - Full documentation
-- Source files in sdk-mql5-lib/
+- [README.md](README.md) - Full documentation
+- [mql5-sample-lib](https://github.com/TheMarketRobo/mql5-sample-lib) - The sample robot (`Experts/sample-ea/`) and the sample indicator (`Indicators/sample-in/`), each for MQL5 and MQL4
 
 ## Quick Start — Custom Indicator
 
@@ -365,9 +382,6 @@ input string InpApiKey = "";           // API Key (from TheMarketRobo)
 
 //--- Programmer-defined indicator version UUID (from TheMarketRobo platform)
 #define INDICATOR_VERSION_UUID "550e8400-e29b-41d4-a716-446655440000"
-
-//--- Global variables
-CMyIndicator* indicator = NULL;
 
 //+------------------------------------------------------------------+
 //| Custom Indicator Class                                           |
@@ -396,6 +410,9 @@ public:
     }
 };
 
+//--- Global variables
+CMyIndicator* indicator = NULL;
+
 //+------------------------------------------------------------------+
 //| MQL4/MQL5 Entry Points (identical on both platforms)             |
 //+------------------------------------------------------------------+
@@ -406,6 +423,13 @@ int OnInit()
         return INIT_FAILED;
 
     // Set up indicator buffers here (syntax differs between MQL4 and MQL5)
+
+    // Required: the SDK finds the indicator by this name to take it off the chart, and it hides
+    // that many plots when the terminal does not let it
+    IndicatorSetString(INDICATOR_SHORTNAME, "My Indicator");   // MQL4: IndicatorShortName("My Indicator");
+    indicator.set_indicator_short_name("My Indicator");
+    indicator.set_indicator_buffer_count(1);
+
     // Initialize with customer inputs (Indicators do not use magic numbers)
     return indicator.on_init(InpApiKey);
 }
@@ -416,6 +440,7 @@ void OnDeinit(const int reason)
     {
         indicator.on_deinit(reason);
         delete indicator;
+        indicator = NULL;
     }
 }
 
@@ -448,18 +473,21 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
 }
 ```
 
-### DLL Imports for Indicators
+## DLL Imports
 
-The SDK uses `kernel32.dll` and `wininet.dll` for HTTP communication in Custom Indicators (since `WebRequest()` is not available in indicators). Ensure **"Allow DLL imports"** is checked when attaching the indicator to a chart in MT4 or MT5. Expert Advisors (Robots) never *call* those DLLs — they use the built-in `WebRequest()` — but until SDK v1.4.1 they still compiled the `#import` blocks in, so the terminal reported them as requiring DLL imports. Since v1.4.1 an EA can `#define TMKR_NO_WININET` **before** including `<themarketrobo/TheMarketRobo_SDK.mqh>`; the WinINet transport is then compiled out entirely and the EA really does require no DLLs. Do **not** define it in an indicator — the SDK `#error`s, because WinINet is an indicator's only transport.
+**Custom Indicators need them.** The SDK uses `kernel32.dll` and `wininet.dll` for HTTP communication in Custom Indicators (since `WebRequest()` is not available in indicators). Ensure **"Allow DLL imports"** is checked when attaching the indicator to a chart in MT4 or MT5. Without it the indicator cannot connect. MetaTrader 5 does not start it: the Experts log has the terminal's own line, `<program name> DLL loading is not allowed`, and nothing is drawn. On MetaTrader 4 the SDK tells the customer which setting to change (`TMKR-3010`) and takes the indicator off the chart.
 
-### Running Without the SDK (`SDK_ENABLED`)
+**Expert Advisors (Robots) never call a DLL**: they use the built-in `WebRequest()`. Define `TMKR_NO_WININET` **before** including `<themarketrobo/TheMarketRobo_SDK.mqh>`, and the compiled EA does not import one either; without it the terminal reports the EA as needing DLL imports ([details](README.md#eas-with-no-dll-imports-at-all-tmkr_no_wininet-sdk-v141)). Do **not** define it in an indicator — the SDK `#error`s, because WinINet is an indicator's only transport.
 
-To run your robot or indicator without any SDK functionality (standalone mode), comment out `#define SDK_ENABLED` in `Core/CSDKConstants.mqh`:
+## Building Without the SDK (`TMR_SDK_DISABLED`)
+
+To compile your robot or indicator without any SDK functionality, for example while you debug your own logic, define the switch in your program, before the include:
 
 ```cpp
-// #define SDK_ENABLED   // ← commented out = SDK disabled
+#define TMR_SDK_DISABLED
+#include <themarketrobo/TheMarketRobo_SDK.mqh>
 ```
 
-Your code compiles and runs unchanged — all SDK methods become safe no-ops and `on_init()` returns `INIT_SUCCEEDED` immediately. No network calls or DLL imports are compiled into the binary.
+All SDK methods become safe no-ops and `on_init()` returns `INIT_SUCCEEDED` immediately. No network calls or DLL imports are compiled into the binary. Remove the define for the product that you submit: a product distributed through TheMarketRobo is always built with the SDK. More: [Building without the SDK](README.md#building-without-the-sdk-tmr_sdk_disabled).
 
 **You're ready to build with TheMarketRobo SDK!**

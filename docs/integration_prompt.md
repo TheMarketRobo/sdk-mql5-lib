@@ -27,9 +27,9 @@ Integrate the **TheMarketRobo SDK** into the provided **MQL4 or MQL5 Custom Indi
 Before writing any code:
 
 1. **Read these in order:**
-   - `Include/themarketrobo/README.md` — overview, capabilities, DLL usage (indicators), `SDK_ENABLED`, log level.
+   - `Include/themarketrobo/README.md` — overview, capabilities, DLL usage (indicators), `TMR_SDK_DISABLED`, log level.
    - `Include/themarketrobo/docs/README.md` — architecture, directory structure, entry points.
-   - `Include/themarketrobo/docs/SDK_INTEGRATION_BOOKLET.md` — **§6.5 Quick Start — Your First Indicator** (minimal indicator example), **§9** (MQL5 event wiring), **§17** (DLL usage for indicators), **§18** (`SDK_ENABLED`).
+   - `Include/themarketrobo/docs/SDK_INTEGRATION_BOOKLET.md` — **§6.5 Quick Start — Your First Indicator** (minimal indicator example), **§9** (event wiring), **§17** (DLL usage for indicators), **§18** (building without the SDK, `TMR_SDK_DISABLED`).
    - `Include/themarketrobo/docs/INDICATOR_INTEGRATION_CHECKLIST.md` — code structure, programmer obligations, DLL and MT5 setup, testing scenarios.
    - `Include/themarketrobo/docs/API_REFERENCE.md` — `CTheMarketRobo_Base` indicator constructor, `on_init(api_key)`, `on_calculate`, lifecycle.
 

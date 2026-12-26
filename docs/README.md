@@ -273,6 +273,12 @@ int OnInit()
     indicator = new CMyIndicator();
     if(CheckPointer(indicator) == POINTER_INVALID)
         return INIT_FAILED;
+
+    // Required: the SDK finds the indicator by this name to take it off the chart, and it hides
+    // that many plots when the terminal does not let it
+    IndicatorSetString(INDICATOR_SHORTNAME, "My Indicator");   // MQL4: IndicatorShortName("My Indicator");
+    indicator.set_indicator_short_name("My Indicator");
+    indicator.set_indicator_buffer_count(1);
     return indicator.on_init(InpApiKey);
 }
 
