@@ -303,7 +303,7 @@ int TMKRWinINetPost(const string host,
     return status_code;
 }
 
-#endif // SDK_ENABLED
+#endif // TMKR_SDK_ENABLED
 
 #endif // TMKR_CWININET_HTTP_SERVICE_MQH
 //+------------------------------------------------------------------+

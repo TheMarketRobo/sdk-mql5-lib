@@ -16,7 +16,7 @@
 #include "TMR_Platform.mqh"
 
 //+------------------------------------------------------------------+
-//| When SDK_ENABLED is NOT defined, provide a lightweight stub       |
+//| When TMR_SDK_DISABLED is defined, provide a lightweight stub      |
 //| that preserves the public interface but performs no SDK operations. |
 //| Developer code compiles and runs without changes.                  |
 //+------------------------------------------------------------------+
@@ -55,14 +55,14 @@ public:
     // Robot init — returns success immediately
     virtual int on_init(string api_key, long magic_number)
     {
-        if(SDKShouldLogInfo()) Print("SDK Info: SDK_ENABLED is not defined — running in standalone mode.");
+        if(SDKShouldLogInfo()) Print("SDK Info: TMR_SDK_DISABLED is defined — running in standalone mode.");
         return INIT_SUCCEEDED;
     }
 
     // Indicator init — returns success immediately
     virtual int on_init(string api_key)
     {
-        if(SDKShouldLogInfo()) Print("SDK Info: SDK_ENABLED is not defined — running in standalone mode.");
+        if(SDKShouldLogInfo()) Print("SDK Info: TMR_SDK_DISABLED is defined — running in standalone mode.");
         return INIT_SUCCEEDED;
     }
 
@@ -121,7 +121,7 @@ public:
     string get_start_refusal_code() const { return ""; }
 };
 
-#else // SDK_ENABLED is defined — full SDK implementation follows
+#else // TMKR_SDK_ENABLED is defined — full SDK implementation follows
 
 #include "Core/CSDKContext.mqh"
 #include "Core/CSDKConstants.mqh"
@@ -179,7 +179,7 @@ public:
  * | session_symbols          | Yes                 | No                 |
  * | Config change requests   | Supported           | Not supported      |
  * | Symbol change requests   | Supported           | Not supported      |
- * | Termination removal call | ExpertRemove()      | Alert + timer stop |
+ * | How it leaves the chart  | ExpertRemove()      | Removes itself     |
  */
 class CTMKR_RobotBase
 {
@@ -240,7 +240,10 @@ public:
                               const int      &tmkr_spread[]) { return rates_total; }
 
     // --- Shared callback ---
-    // Default: robots call ExpertRemove(), indicators stop the timer and alert the user.
+    // Called when the server asks for the session's end, and only then: not when the connection is lost
+    // or the token is refused. The default alerts the customer and takes the product off the chart: a
+    // robot with ExpertRemove(), an indicator with ChartIndicatorDelete() (see set_indicator_short_name()).
+    // When an override does not, the SDK does it at its next step, at most a second later.
     virtual void on_termination_requested(string event_json);
     
     void set_token_refresh_threshold(int seconds);
@@ -1150,7 +1153,7 @@ ENUM_TMKR_LOG_LEVEL CTMKR_RobotBase::get_log_level() const
     return TMKRGetLogLevel();
 }
 
-#endif // SDK_ENABLED
+#endif // TMKR_SDK_ENABLED
 
 #endif // CTHEMARKETROBO_BASE_MQH
 //+------------------------------------------------------------------+

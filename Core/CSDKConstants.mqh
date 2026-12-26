@@ -10,25 +10,33 @@
 //+------------------------------------------------------------------+
 //| SDK Master Toggle                                                  |
 //|                                                                    |
-//| Define SDK_ENABLED to activate all SDK functionality:              |
+//| The SDK is on. To build one program without it, define             |
+//| TMR_SDK_DISABLED in that program, before it includes the SDK:      |
+//|                                                                    |
+//|   #define TMR_SDK_DISABLED                                         |
+//|   #include <themarketrobo/TheMarketRobo_SDK.mqh>                   |
+//|                                                                    |
+//| Leave this file as it is. TMKR_SDK_ENABLED, below, is made from    |
+//| that define: a program can read it (#ifdef TMKR_SDK_ENABLED), and  |
+//| never defines or removes it.                                       |
+//|                                                                    |
+//| With the SDK a program has:                                        |
 //|   - Session management (start / heartbeat / end)                   |
 //|   - JWT authentication and token refresh                           |
 //|   - Remote configuration and symbol change handling                |
 //|   - Data collection and telemetry                                  |
-//|   - DLL imports (kernel32.dll, wininet.dll — indicators only)      |
+//|   - DLL imports (kernel32.dll, wininet.dll). Only an indicator     |
+//|     calls them; an Expert Advisor leaves them out with             |
+//|     TMKR_NO_WININET                                                |
 //|                                                                    |
-//| Comment out or #undef SDK_ENABLED to run the robot or indicator    |
-//| in standalone mode with ZERO SDK overhead:                         |
+//| Without it (standalone mode):                                      |
 //|   - No network calls, no DLL imports, no session management        |
 //|   - All SDK lifecycle methods become safe no-ops                   |
 //|   - on_init() returns INIT_SUCCEEDED immediately                   |
 //|   - Your trading/indicator logic runs normally without the SDK     |
-//|                                                                    |
-//| To disable the SDK for a single file (e.g. one indicator), define  |
-//| TMR_SDK_DISABLED before including the SDK in that file.            |
-//|                                                                    |
-//| Security: When disabled, the compiled binary contains no SDK       |
-//| code, no DLL references, and no API URLs — nothing to decompile.   |
+//|   - The compiled program has no API address and no DLL reference   |
+//|     of the SDK: this is decided when it is compiled, not when it   |
+//|     runs                                                           |
 //+------------------------------------------------------------------+
 #ifndef TMR_SDK_DISABLED
 #define TMKR_SDK_ENABLED
@@ -312,7 +320,7 @@
 //| API Configuration                                                 |
 //+------------------------------------------------------------------+
 /**
- * SDK_API_BASE_URL
+ * TMKR_API_BASE_URL
  * 
  * The base URL for TheMarketRobo API. This is a hardcoded SDK constant
  * and is NOT configurable by the robot programmer or customer.

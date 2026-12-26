@@ -190,7 +190,7 @@ CTMKR_HttpResponse::~CTMKR_HttpResponse()
  * @class CHttpService
  * @brief A service class to handle HTTP web requests.
  *
- * Uses the SDK_API_BASE_URL constant for the API endpoint.
+ * Uses the TMKR_API_BASE_URL constant for the API endpoint.
  */
 class CTMKR_HttpService : public CObject
 {

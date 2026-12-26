@@ -356,8 +356,8 @@ bool TMKRRemoveIndicatorFromChart(string indicator_short_name)
 
     // Fallback: scan every subwindow to find and remove the indicator.
     // Handles chart-window indicators where ChartWindowFind may return -1.
-    // On MQL4, TMR_ChartWindowFind returns -1 and TMR_ChartIndicatorsTotal returns 0
-    // so this block is effectively a no-op.
+    // On MQL4 TMR_ChartWindowFind always returns -1, so this scan is the only way to find it. A
+    // terminal that does not let an indicator ask answers 0 indicators: then nothing is removed here.
     int total_windows = (int)TMR_ChartGetInteger(0, CHART_WINDOWS_TOTAL);
     for(int tmkr_w = 0; tmkr_w < total_windows; tmkr_w++)
     {

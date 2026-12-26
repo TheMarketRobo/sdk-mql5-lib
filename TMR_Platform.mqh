@@ -145,10 +145,12 @@ uint TMR_SecondsSince(uint tmkr_tick) { return (GetTickCount() - tmkr_tick + 500
 //|                                                                    |
 //| MQL5 has ChartIndicatorDelete(), ChartIndicatorsTotal(), and      |
 //| ChartIndicatorName() for programmatic indicator removal.           |
-//| MQL4 also has these functions, but restricts all chart operations  |
-//| to Expert Advisors and scripts only (docs.mql4.com/chart_ops).    |
-//| Since the SDK calls these from indicator context, the stubs below |
-//| return safe no-op values and alert the user to remove manually.   |
+//| MQL4 also has these functions, but documents them for Expert      |
+//| Advisors and scripts only (docs.mql4.com/chart_operations). On    |
+//| many MT4 builds an indicator can delete itself all the same, so   |
+//| the functions below ask the terminal on both platforms and return |
+//| its answer. Where it refuses, the caller makes the indicator draw |
+//| and calculate nothing (CTMKR_RobotBase::kill_indicator()).        |
 //+------------------------------------------------------------------+
 #ifdef __MQL4__
    bool TMR_ChartIndicatorDelete(long chart_id, int sub_window, string indicator_name)
@@ -213,7 +215,7 @@ uint TMR_SecondsSince(uint tmkr_tick) { return (GetTickCount() - tmkr_tick + 500
    {
       // MQL4's parameterised ChartWindowFind(chart_id, name) is restricted
       // to EAs/scripts. Return -1 so the caller falls through to the
-      // scan loop (also a no-op on MQL4 via TMR_ChartIndicatorsTotal).
+      // scan loop, which asks for the indicators one by one.
       return -1;
    }
 
