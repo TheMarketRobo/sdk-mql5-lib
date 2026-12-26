@@ -9,6 +9,7 @@
 
 #include <Object.mqh>
 #include "CSDKConstants.mqh"
+#include "../TMR_Platform.mqh"
 #include "../Services/Json.mqh"
 #include "../Utils/CSDKLogger.mqh"
 
@@ -22,8 +23,13 @@
  *
  * ## Default Behavior
  * - Default refresh threshold: 60 seconds (TMKR_DEFAULT_TOKEN_REFRESH_THRESHOLD)
- * - Token is refreshed when: current_time >= (expiration_time - effective_threshold)
+ * - Token is refreshed when: its age >= (its lifetime - effective_threshold)
  * - This ensures the robot always has a valid token for API calls
+ *
+ * ## The age of a token
+ * It is counted with GetTickCount() from the moment the token came. The token's own times, exp and iat, are
+ * the server's: only their difference, the lifetime, is used. This computer's clock can be wrong, and it can
+ * be set while the token lives. The journal says once when it is wrong: see warn_if_clock_is_wrong().
  *
  * ## Loop safety (v1.3.1)
  * The EFFECTIVE threshold is clamped to half the token's real lifetime (exp - iat,
@@ -44,14 +50,18 @@ private:
     long   m_issued_at_timestamp;
     int    m_refresh_threshold_seconds;
     int    m_expires_in;
-    long   m_last_refresh_signal;   // TimeGMT() of the last should_refresh_token()==true (retry cooldown)
+    uint   m_received_tick;         // GetTickCount() when the token came
+    long   m_age_when_received;     // its age then, in seconds: 0, except for the token of a saved session
+    bool   m_refresh_asked;         // should_refresh_token() has said yes for this token,
+    uint   m_last_refresh_signal;   // and GetTickCount() when it did so last (retry cooldown)
+    bool   m_clock_told;            // the journal says that this computer's clock is wrong
 
 public:
     CTMKR_TokenManager();
     ~CTMKR_TokenManager();
 
     void   set_token(string jwt);
-    void   restore_token(string jwt, int expires_in);
+    void   restore_token(string jwt, int expires_in, long tmkr_ends_at);
     void   set_expires_in(int expires_in);
     string get_token() const;
     int    get_expires_in() const;
@@ -67,8 +77,10 @@ public:
     int    get_effective_refresh_threshold_seconds() const;
 
 private:
+    void   count_age_from(long tmkr_age);
     long   get_token_lifetime_seconds() const;
     void   warn_if_threshold_clamped() const;
+    void   warn_if_clock_is_wrong();
     bool   decode_token_payload(string jwt);
     string base64_url_decode(const string &encoded_string);
     int    base64_char_to_value(uchar tmkr_c);
@@ -83,7 +95,8 @@ CTMKR_TokenManager::CTMKR_TokenManager()
     m_expiration_timestamp = 0;
     m_issued_at_timestamp = 0;
     m_expires_in = 0;
-    m_last_refresh_signal = 0;
+    m_clock_told = false;
+    count_age_from(0);
     // Default to 60 seconds; the effective threshold is additionally clamped to
     // half the token's real lifetime at decision time (see should_refresh_token).
     m_refresh_threshold_seconds = TMKR_DEFAULT_TOKEN_REFRESH_THRESHOLD;
@@ -94,6 +107,18 @@ CTMKR_TokenManager::CTMKR_TokenManager()
 //+------------------------------------------------------------------+
 CTMKR_TokenManager::~CTMKR_TokenManager()
 {
+}
+
+//+------------------------------------------------------------------+
+//| A token has come, so many seconds old. The next refresh follows   |
+//| from its own lifetime alone: no cooldown is left over.            |
+//+------------------------------------------------------------------+
+void CTMKR_TokenManager::count_age_from(long tmkr_age)
+{
+    m_received_tick = GetTickCount();
+    m_age_when_received = tmkr_age;
+    m_refresh_asked = false;
+    m_last_refresh_signal = 0;
 }
 
 //+------------------------------------------------------------------+
@@ -111,10 +136,9 @@ void CTMKR_TokenManager::set_token(string jwt)
     }
     else
     {
-        // Fresh token: clear the refresh-retry cooldown so the next refresh
-        // is scheduled purely from this token's own lifetime.
-        m_last_refresh_signal = 0;
+        count_age_from(0);
         warn_if_threshold_clamped();
+        warn_if_clock_is_wrong();
         if(SDKShouldLogInfo())
             Print("SDK Info: Token set successfully. Expires at: ",
                   TimeToString(m_expiration_timestamp, TIME_DATE|TIME_SECONDS));
@@ -122,9 +146,12 @@ void CTMKR_TokenManager::set_token(string jwt)
 }
 
 //+------------------------------------------------------------------+
-//| Restore token from saved state (no decode log noise)              |
+//| Restore token from saved state (no decode log noise).             |
+//| tmkr_ends_at is what get_expiration_timestamp() said when it was  |
+//| saved. More than a whole life from now is a clock that was set    |
+//| back since: the token is taken for one at its end, and renewed.   |
 //+------------------------------------------------------------------+
-void CTMKR_TokenManager::restore_token(string jwt, int expires_in)
+void CTMKR_TokenManager::restore_token(string jwt, int expires_in, long tmkr_ends_at)
 {
     m_jwt = jwt;
     m_expires_in = expires_in;
@@ -136,7 +163,10 @@ void CTMKR_TokenManager::restore_token(string jwt, int expires_in)
     }
     else
     {
-        m_last_refresh_signal = 0;
+        long tmkr_lifetime = get_token_lifetime_seconds();
+        long tmkr_left = tmkr_ends_at - (long)TimeGMT();
+        if(tmkr_left > tmkr_lifetime) tmkr_left = 0;
+        count_age_from(tmkr_lifetime - tmkr_left);
         warn_if_threshold_clamped();
         if(SDKShouldLogInfo())
             Print("SDK Info: Token restored. Expires at: ",
@@ -161,11 +191,15 @@ int CTMKR_TokenManager::get_expires_in() const
 }
 
 //+------------------------------------------------------------------+
-//| Returns the expiration timestamp                                   |
+//| When the token expires, as this computer's clock will show it     |
+//| (GMT), right or wrong; 0 without a token. A saved session keeps   |
+//| it: the copy that reads it has the same clock, and no tick count. |
 //+------------------------------------------------------------------+
 long CTMKR_TokenManager::get_expiration_timestamp() const
 {
-    return m_expiration_timestamp;
+    if(m_jwt == "")
+        return 0;
+    return (long)TimeGMT() + get_seconds_until_expiration();
 }
 
 //+------------------------------------------------------------------+
@@ -213,7 +247,8 @@ int CTMKR_TokenManager::get_refresh_threshold_seconds() const
 }
 
 //+------------------------------------------------------------------+
-//| Token lifetime in seconds (exp - iat, fallback expires_in)        |
+//| Token lifetime in seconds (exp - iat, fallback expires_in, and    |
+//| then TMKR_DEFAULT_TOKEN_LIFETIME_SECONDS)                         |
 //+------------------------------------------------------------------+
 long CTMKR_TokenManager::get_token_lifetime_seconds() const
 {
@@ -222,7 +257,7 @@ long CTMKR_TokenManager::get_token_lifetime_seconds() const
         return m_expiration_timestamp - m_issued_at_timestamp;
     if(m_expires_in > 0)
         return m_expires_in;
-    return 0; // unknown — no clamp possible
+    return TMKR_DEFAULT_TOKEN_LIFETIME_SECONDS;
 }
 
 //+------------------------------------------------------------------+
@@ -234,13 +269,9 @@ long CTMKR_TokenManager::get_token_lifetime_seconds() const
 int CTMKR_TokenManager::get_effective_refresh_threshold_seconds() const
 {
     long effective_threshold = m_refresh_threshold_seconds;
-    long lifetime_seconds = get_token_lifetime_seconds();
-    if(lifetime_seconds > 0)
-    {
-        long half_life = lifetime_seconds / 2;
-        if(effective_threshold > half_life)
-            effective_threshold = half_life;
-    }
+    long half_life = get_token_lifetime_seconds() / 2;
+    if(effective_threshold > half_life)
+        effective_threshold = half_life;
     return (int)effective_threshold;
 }
 
@@ -258,43 +289,52 @@ void CTMKR_TokenManager::warn_if_threshold_clamped() const
 }
 
 //+------------------------------------------------------------------+
+//| A token that has just come was issued just now, by the server's   |
+//| clock. When this computer's is further from that than             |
+//| TMKR_CLOCK_TOLERANCE_SECONDS, the journal says so, once. The line |
+//| is for the customer: it is printed at every log level.            |
+//+------------------------------------------------------------------+
+void CTMKR_TokenManager::warn_if_clock_is_wrong()
+{
+    if(m_clock_told || m_issued_at_timestamp == 0) return;
+
+    long tmkr_ahead = (long)TimeGMT() - m_issued_at_timestamp;
+    long tmkr_off   = (tmkr_ahead > 0) ? tmkr_ahead : -tmkr_ahead;
+    if(tmkr_off <= TMKR_CLOCK_TOLERANCE_SECONDS) return;
+
+    m_clock_told = true;
+    Print("SDK Warning: This computer's clock is ", tmkr_off, " seconds ", (tmkr_ahead > 0) ? "ahead of" : "behind",
+          " the server's. The session does not depend on it. Check the date, the time and the time zone.");
+}
+
+//+------------------------------------------------------------------+
 //| Checks if the token should be refreshed proactively               |
 //+------------------------------------------------------------------+
 bool CTMKR_TokenManager::should_refresh_token()
 {
-    if(m_expiration_timestamp == 0 || m_jwt == "")
-        return false;
-
-    // Use TimeGMT() instead of TimeCurrent() for two reasons:
-    // 1. TimeCurrent() doesn't advance when market is closed (weekends/holidays)
-    // 2. JWT exp claim is a Unix UTC timestamp, so we should compare with UTC time
-    long current_time = TimeGMT();
-    long refresh_time = m_expiration_timestamp - get_effective_refresh_threshold_seconds();
-
-    if(current_time < refresh_time)
+    if(m_jwt == "" || get_seconds_until_refresh() > 0)
         return false;
 
     // Retry cooldown: this predicate is polled every timer tick (1 s). Without a
     // cooldown, a refresh that FAILS while the token is inside the refresh window
     // is retried once per second. Signal at most once per cooldown period; a
     // successfully stored fresh token resets it (set_token/restore_token).
-    if(m_last_refresh_signal != 0 &&
-       (current_time - m_last_refresh_signal) < TMKR_TOKEN_REFRESH_RETRY_SECONDS)
+    if(m_refresh_asked && TMR_SecondsSince(m_last_refresh_signal) < TMKR_TOKEN_REFRESH_RETRY_SECONDS)
         return false;
 
-    m_last_refresh_signal = current_time;
+    m_refresh_asked = true;
+    m_last_refresh_signal = GetTickCount();
     return true;
 }
 
 //+------------------------------------------------------------------+
-//| Gets the seconds until token expiration                           |
+//| Gets the seconds until token expiration; below 0 when it is over  |
 //+------------------------------------------------------------------+
 int CTMKR_TokenManager::get_seconds_until_expiration() const
 {
-    if(m_expiration_timestamp == 0) 
+    if(m_jwt == "")
         return 0;
-    // Use TimeGMT() for accurate comparison with JWT exp (Unix UTC timestamp)
-    return (int)(m_expiration_timestamp - TimeGMT());
+    return (int)(get_token_lifetime_seconds() - m_age_when_received - (long)TMR_SecondsSince(m_received_tick));
 }
 
 //+------------------------------------------------------------------+
@@ -302,11 +342,9 @@ int CTMKR_TokenManager::get_seconds_until_expiration() const
 //+------------------------------------------------------------------+
 int CTMKR_TokenManager::get_seconds_until_refresh() const
 {
-    if(m_expiration_timestamp == 0)
+    if(m_jwt == "")
         return 0;
-    long refresh_time = m_expiration_timestamp - get_effective_refresh_threshold_seconds();
-    // Use TimeGMT() for accurate comparison with JWT exp (Unix UTC timestamp)
-    return (int)(refresh_time - TimeGMT());
+    return get_seconds_until_expiration() - get_effective_refresh_threshold_seconds();
 }
 
 //+------------------------------------------------------------------+
@@ -345,6 +383,7 @@ bool CTMKR_TokenManager::decode_token_payload(string jwt)
     }
     m_expiration_timestamp = exp_node.get_long();
 
+    m_issued_at_timestamp = 0;   // not the one of the token before
     CTMKR_JAVal* iat_node = json_payload["iat"];
     if(CheckPointer(iat_node) != POINTER_INVALID && iat_node.get_type() == TMKR_JA_NUMBER)
     {

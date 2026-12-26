@@ -10,7 +10,8 @@
 #     seven minutes: a robot waits for that before it trades, an indicator goes on drawing;
 #   - a start whose configuration the robot does not take leaves no session open at the server;
 #   - heartbeats go out one interval of the server apart, also when they fail, each with the next number;
-#   - a token is replaced before it expires, and every call carries the one that counts;
+#   - a token is replaced 60 seconds before it expires, counted from when it came, and every call carries
+#     the one that counts;
 #   - a refresh that fails is tried again for as long as the server takes the token, and one that is
 #     refused ends the session, with the server's reason in the journal;
 #   - a config change is applied once, and the next heartbeat says what became of it;
@@ -23,8 +24,8 @@
 #     a new one starts;
 #   - a connection that comes back within the documented time finds the session going on, and one that
 #     does not ends the robot, which is not told that the server asked for it;
-#   - a change to summer time changes nothing, in either direction, and neither does a tick counter that
-#     starts again at 0.
+#   - a change to summer time changes nothing, in either direction, and neither does a computer clock that
+#     is wrong, which the journal says once, or that is set, or a tick counter that starts again at 0.
 #
 # How to add a case is written at the top of that file. Like tools/test-deal-reporting.sh, this is not a
 # compile proof: MetaEditor is the only MQL compiler.

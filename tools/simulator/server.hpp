@@ -94,6 +94,7 @@ public:
     //--- What a test sets
     int interval = 60;           // seconds from one heartbeat to the next
     int token_lifetime = 300;    // seconds
+    bool tells_lifetime = true;  // a token says when it was issued, and the answer that brings it how long it lives
     std::string config;          // a robot's inputs, which the answer to its start carries; an indicator has none
     std::string change;          // the config change it asks for until a heartbeat says what became of it:
                                  // {"id":"7","request":[{"field_name":"lots","new_value":2}]}
@@ -141,11 +142,12 @@ private:
     std::string new_token()
     {
         const long end = terminal.utc + token_lifetime;
+        const std::string issued = tells_lifetime ? ",\"iat\":" + std::to_string(terminal.utc) : "";
         token = base64url("{\"alg\":\"HS256\"}") + "." +
-                base64url("{\"jti\":\"" + std::to_string(++tokens) + "\",\"session_id\":\"" + std::to_string(sessions) +
-                          "\",\"iat\":" + std::to_string(terminal.utc) + ",\"exp\":" + std::to_string(end) + "}") + ".c2ln";
+                base64url("{\"jti\":\"" + std::to_string(++tokens) + "\",\"session_id\":\"" + std::to_string(sessions) + "\"" +
+                          issued + ",\"exp\":" + std::to_string(end) + "}") + ".c2ln";
         expires[token] = end;
-        return "\"jwt\":\"" + token + "\",\"expires_in\":" + std::to_string(token_lifetime);
+        return "\"jwt\":\"" + token + "\"" + (tells_lifetime ? ",\"expires_in\":" + std::to_string(token_lifetime) : "");
     }
     bool takes(const Request &request, long grace) const   // the token this call carries
     {

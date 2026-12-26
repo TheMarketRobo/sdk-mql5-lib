@@ -552,15 +552,32 @@ CASE(a_token_that_ran_out_is_named_when_its_heartbeats_end_the_robot)
 }
 CASE(a_computer_clock_that_is_ahead_leaves_the_refresh_its_tries)
 {
-    server.interval = 300;
-    terminal.local_time += 900;   // a token that has just come looks long expired
-    server.next("/robot/refresh", Reply{503, ""}, 1000);
-    attach_robot();
-    run(290);
-    expect(program != nullptr && server.active, "the robot is still on the chart, in its session");
-    run(330);
-    expect(!program, "and leaves it when the server no longer takes the token");
+    terminal.local_time += 900;   // by more than a token lives
+    a_token_that_cannot_be_renewed_ends_the_robot();
 }
+CASE(a_computer_that_slept_past_the_end_of_its_token_gets_a_new_one)
+{
+    attach_robot();
+    run(100);
+    terminal.pass(400 * 1000);   // the token has been expired for 200 seconds when it wakes up
+    run(100);
+    expect_eq(times("/robot/refresh"), "501", "it asks for a new token at once");
+    expect_eq(codes("/robot/heartbeat"), "200,200,200,200", "and every heartbeat carries the one that counts");
+    expect(program != nullptr && server.active, "the robot is still on the chart, in its session");
+}
+static void slept_and_cannot_renew_its_token(long seconds, const std::string &tries)
+{
+    server.interval = 300;
+    attach_robot();
+    run(100);
+    server.next("/robot/refresh", Reply{503, ""}, 1000);
+    terminal.pass(seconds * 1000);
+    run(3600);
+    expect(!program, "the robot is off the chart");
+    expect_eq(times("/robot/refresh"), tries, "a try every 30 seconds, until the token has been expired for 300");
+}
+CASE(a_computer_that_slept_tries_for_as_long_as_the_server_takes_its_token) { slept_and_cannot_renew_its_token(400, "501,531,561,591,621"); }
+CASE(a_computer_that_slept_for_longer_than_that_tries_once) { slept_and_cannot_renew_its_token(700, "801"); }
 static void refresh_is_refused(const Reply &reply, const std::string &why)
 {
     run(200);
@@ -894,6 +911,132 @@ CASE(a_new_copy_that_is_loaded_first_and_gets_a_session_ends_the_one_of_the_old_
     expect(program && !server.active && second.active, "one session is open");
     expect(terminal.files.empty(), "no file stays behind");
     expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+static void computer_clock_is_off_by(long seconds)   // and its time zone is right
+{
+    terminal.local_time += seconds;
+    attach_robot();
+    run(300);
+    expect_eq(times("/robot/refresh"), "240", "one refresh, 240 seconds after the token arrived");
+    expect_eq(codes("/robot/heartbeat"), "200,200,200,200,200", "and every heartbeat carries the token that counts");
+    expect(program && server.active, "the robot is on the chart, in its session");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+CASE(refresh_schedule_ignores_clock_offset_fast) { computer_clock_is_off_by(600); }
+CASE(refresh_schedule_ignores_clock_offset_slow) { computer_clock_is_off_by(-600); }
+static void computer_clock_is_set_by(long seconds)   // while a token lives, and again while it cannot be renewed
+{
+    attach_robot();
+    run(100);
+    terminal.local_time += seconds;
+    run(300);
+    server.next("/robot/refresh", Reply{503, ""}, 2);
+    run(90);
+    terminal.local_time += seconds;
+    run(110);
+    expect_eq(times("/robot/refresh"), "240,480,510,540", "each token is replaced in time, with a try every 30 seconds");
+    expect(program && server.active, "the robot is on the chart, in its session");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+CASE(refresh_schedule_ignores_a_clock_that_is_set_back) { computer_clock_is_set_by(-3600); }
+CASE(refresh_schedule_ignores_a_clock_that_is_set_forward) { computer_clock_is_set_by(3600); }
+static void saved_session_renews_its_token_in_time()
+{
+    attach_indicator();
+    run(100);
+    detach(REASON_CHARTCHANGE);
+    run(20);
+    attach_indicator();
+    run(400);
+    expect_eq(times("/robot/start"), "0", "the session of the first start goes on");
+    expect_eq(times("/robot/refresh"), "240,480", "each token is replaced 240 seconds after it came");
+    expect_eq(heartbeats_taken(), "1,2,3,4,5,6,7,8,9", "the server sees one row of heartbeats");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+CASE(a_saved_session_renews_its_token_in_time) { saved_session_renews_its_token_in_time(); }
+CASE(a_saved_session_renews_its_token_in_time_when_the_clock_is_fast)
+{
+    terminal.local_time += 600;
+    saved_session_renews_its_token_in_time();
+}
+CASE(a_saved_session_renews_its_token_in_time_when_the_clock_is_slow)
+{
+    terminal.local_time -= 600;
+    saved_session_renews_its_token_in_time();
+}
+CASE(a_saved_session_renews_its_token_at_once_when_the_clock_was_set_back)
+{
+    attach_indicator();
+    run(100);
+    detach(REASON_CHARTCHANGE);
+    terminal.local_time -= 3600;
+    attach_indicator();
+    run(300);
+    expect_eq(times("/robot/start"), "0", "the session of the first start goes on");
+    expect_eq(times("/robot/refresh"), "101,341", "nothing says how old its token is, so it is replaced; the next one in time");
+    expect_eq(heartbeats_taken(), "1,2,3,4,5,6,7", "the server sees one row of heartbeats");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+CASE(a_saved_session_whose_token_has_ended_makes_room_when_the_clock_is_fast)
+{
+    terminal.local_time += 600;
+    a_saved_session_whose_token_has_ended_makes_room_for_a_new_one();
+}
+CASE(a_saved_session_whose_token_has_ended_makes_room_when_the_clock_is_slow)
+{
+    terminal.local_time -= 600;
+    a_saved_session_whose_token_has_ended_makes_room_for_a_new_one();
+}
+CASE(a_token_that_does_not_tell_its_lifetime_is_replaced_in_time)
+{
+    server.tells_lifetime = false;
+    attach_robot();
+    run(500);
+    expect_eq(times("/robot/refresh"), "240,480", "240 seconds after it came: a token lives 300 seconds");
+}
+CASE(a_token_that_no_longer_tells_its_lifetime_is_replaced_in_time)
+{
+    attach_robot();
+    run(100);
+    server.tells_lifetime = false;
+    run(400);
+    expect_eq(times("/robot/refresh"), "240,480", "240 seconds after it came, like the one before");
+}
+static std::string journal_about_the_clock()
+{
+    std::string all;
+    for(const std::string &line : terminal.journal) if(line.find("clock") != std::string::npos) all += (all.empty() ? "" : "\n") + line;
+    return all;
+}
+static std::string clock_is(const std::string &how)   // the line for the customer
+{
+    return "SDK Warning: This computer's clock is " + how + " the server's. The session does not depend on it. "
+           "Check the date, the time and the time zone.";
+}
+static void journal_tells_of_a_clock_that_is_off_by(long seconds, const std::string &how)
+{
+    terminal.local_time += seconds;
+    attach_robot();
+    expect_eq(journal_about_the_clock(), clock_is(how), "the journal says so when the first token comes");
+    run(600);
+    expect_eq(codes("/robot/refresh"), "200,200", "two more tokens come");
+    expect_eq(journal_about_the_clock(), clock_is(how), "and it was said once");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+CASE(a_computer_clock_that_is_fast_is_in_the_journal_once) { journal_tells_of_a_clock_that_is_off_by(600, "600 seconds ahead of"); }
+CASE(a_computer_clock_that_is_slow_is_in_the_journal_once) { journal_tells_of_a_clock_that_is_off_by(-600, "600 seconds behind"); }
+CASE(a_computer_clock_is_right_enough_within_a_minute)
+{
+    terminal.local_time += 60;
+    attach_robot();
+    run(250);
+    terminal.local_time -= 120;   // from a minute fast to a minute slow
+    run(250);
+    expect_eq(codes("/robot/refresh"), "200,200", "a token came at every one of them");
+    expect_eq(journal_about_the_clock(), "", "the journal has nothing to say");
+    terminal.local_time -= 1;
+    run(250);
+    expect_eq(journal_about_the_clock(), clock_is("61 seconds behind"), "before the clock is further off when a token comes");
 }
 
 int main(int n, char **names)

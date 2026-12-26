@@ -351,6 +351,11 @@
 #define TMKR_DEFAULT_TOKEN_REFRESH_THRESHOLD 60
 
 /**
+ * How long a token lives, in seconds, when neither the token nor the answer that brought it says so.
+ */
+#define TMKR_DEFAULT_TOKEN_LIFETIME_SECONDS 300
+
+/**
  * Minimum spacing between token-refresh ATTEMPTS in seconds.
  * should_refresh_token() is polled on every 1-second timer tick; without a
  * cooldown a refresh that fails while the token is inside the refresh window
@@ -364,6 +369,12 @@
  * A refresh that fails is tried again until then: see CTMKR_SessionManager::refresh_failed().
  */
 #define TMKR_TOKEN_REFRESH_GRACE_SECONDS 300
+
+/**
+ * How far this computer's clock (GMT) can be from the server's before the journal says so, in seconds.
+ * No session depends on it: the SDK measures time with GetTickCount(). The customer's trading can.
+ */
+#define TMKR_CLOCK_TOLERANCE_SECONDS 60
 
 /**
  * A start the server refuses because the license already has all its sessions (TMKR-4004) is tried again

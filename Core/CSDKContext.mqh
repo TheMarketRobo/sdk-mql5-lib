@@ -346,7 +346,7 @@ bool CTMKR_Context::try_restore_session()
     }
 
     // Restore token and resume session
-    token_manager.restore_token(saved_jwt, saved_exp_in);
+    token_manager.restore_token(saved_jwt, saved_exp_in, saved_exp_ts);
     if(!token_manager.is_token_set())
     {
         if(SDKShouldLogWarning()) Print("SDK Warning: Saved token could not be decoded — starting fresh session.");
