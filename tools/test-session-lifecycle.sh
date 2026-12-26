@@ -18,7 +18,8 @@
 #     does an end the robot asks for itself, also when the event that says so is lost; the end of
 #     another product on the chart does nothing;
 #   - a clean end closes the session at the server and leaves no timer and no file behind;
-#   - an indicator the terminal loads again goes on in the session it had;
+#   - an indicator the terminal loads again goes on in the session it had, in every time zone; a session
+#     that cannot go on is ended before a new one starts;
 #   - a connection that comes back within the documented time finds the session going on, and one that
 #     does not ends the robot, which is not told that the server asked for it;
 #   - a change to summer time changes nothing, in either direction, and neither does a tick counter that

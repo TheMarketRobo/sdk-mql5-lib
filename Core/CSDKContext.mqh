@@ -315,13 +315,15 @@ bool CTMKR_Context::try_restore_session()
     if(saved_api_key != session_manager.get_api_key())
     {
         if(SDKShouldLogInfo()) Print("SDK Info: Saved session API key mismatch — starting fresh session.");
+        session_manager.end_saved_session(saved_jwt, saved_exp_ts, "Loaded again with another API key");
         return false;
     }
 
     // Check token expiry — if already expired, start fresh
-    if(saved_exp_ts > 0 && (long)TimeLocal() >= saved_exp_ts)
+    if(saved_exp_ts > 0 && (long)TimeGMT() >= saved_exp_ts)
     {
         if(SDKShouldLogInfo()) Print("SDK Info: Saved session token expired — starting fresh session.");
+        session_manager.end_saved_session(saved_jwt, saved_exp_ts, "Loaded again after the session token had expired");
         return false;
     }
 

@@ -1,9 +1,10 @@
 // A test server for the SDK: the four /robot/ endpoints that docs/api/ describes.
 //
-// It keeps one session and holds the program to the platform's rules: a body is valid JSON, the number of
-// a heartbeat never goes back, and a call after the start carries a token that counts: see takes(). Left
-// alone, it answers as the platform does when all is well. A test changes that through the public fields,
-// and with next(), which gives the next calls of one endpoint an answer, or a fault, of the test's own:
+// It keeps one session and holds the program to the platform's rules: the licence allows no second session
+// while the first is open, a body is valid JSON, the number of a heartbeat never goes back, and a call after
+// the start carries a token that counts: see takes(). Left alone, it answers as the platform does when all
+// is well. A test changes that through the public fields, and with next(), which gives the next calls of one
+// endpoint an answer, or a fault, of the test's own:
 //
 //     server.next("/robot/heartbeat", Reply{500, "{}"});   // the next heartbeat is refused
 //     server.next("/robot/refresh", REPLY_LOST, 2);        // the answers to two refreshes are lost
@@ -172,6 +173,8 @@ private:
     }
     Reply start()
     {
+        if(active) return refused(409, "Maximum Sessions Exceeded",
+                                  ",\"code\":\"TMKR-4004\",\"context\":{\"active_sessions\":1,\"max_sessions\":1}");
         active = true;
         accepted.clear();
         expires.clear();

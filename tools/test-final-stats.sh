@@ -10,7 +10,8 @@
 #
 # No MQL compiler or terminal runs on a laptop or a CI runner, so this test reads the
 # headers. It asserts the structure the contract needs:
-#   1. end_session() sends `reason` through TMKREndReasonName() and no `session_id`;
+#   1. every end is sent by post_end(), with `reason` through TMKREndReasonName() and no
+#      `session_id`; end_session() gives it the reason and the stats it was given;
 #   2. TMKREndReasonName() can return exactly the contract's six values (checked against
 #      the aws contract too, when an aws checkout sits beside this repo);
 #   3. every internal terminate() call names an ENUM_TMKR_END_REASON, so `reason` is never
@@ -97,13 +98,17 @@ everything = "\n".join(
 )
 
 print("1. the end payload")
+post = body(session, r"bool\s+CTMKR_SessionManager::post_end\s*\(")
 end = body(session, r"bool\s+CTMKR_SessionManager::end_session\s*\(")
-check(end is not None, "CTMKR_SessionManager::end_session is defined")
-end = end or ""
-check('"session_id"' not in end, "end_session sends no session_id (the token names the session)")
-check(re.search(r'Add\(\s*"reason"', end) is not None and "TMKREndReasonName(" in end,
-      "end_session sends `reason` through TMKREndReasonName()")
-check(re.search(r'Add\(\s*"final_stats"', end) is not None, "end_session sends final_stats")
+check(post is not None and end is not None, "CTMKR_SessionManager::post_end and ::end_session are defined")
+post, end = post or "", end or ""
+check(everything.count('"/robot/end"') == 1 and '"/robot/end"' in post, "post_end is the one place that sends an end")
+check('"session_id"' not in post, "post_end sends no session_id (the token names the session)")
+check(re.search(r'Add\(\s*"reason"', post) is not None and "TMKREndReasonName(tmkr_reason)" in post,
+      "post_end sends `reason` through TMKREndReasonName()")
+check(re.search(r'Add\(\s*"final_stats"\s*,\s*final_stats\.to_json\(\)', post) is not None, "post_end sends final_stats")
+check(re.search(r"post_end\(\s*m_context\.token_manager\.get_token\(\)\s*,\s*tmkr_reason\s*,\s*final_stats\b", end) is not None,
+      "end_session sends the reason and the stats it was given, with the session's token")
 
 print("2. the reason vocabulary")
 names = body(stats, r"string\s+TMKREndReasonName\s*\(")

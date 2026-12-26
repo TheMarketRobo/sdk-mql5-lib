@@ -94,14 +94,15 @@ template <class R> static int attach()   // a robot of this class
     return attached(program->on_init(KEY, MAGIC));
 }
 static int attach_robot() { return attach<Robot>(); }
-static int attach_indicator()
+static int attach_indicator(const char *key)
 {
     terminal.indicator = true;
     terminal.removed = 0;
     server.config = "";
     program = std::make_shared<Indicator>();
-    return attached(program->on_init(KEY));
+    return attached(program->on_init(key));
 }
+static int attach_indicator() { return attach_indicator(KEY); }
 static void run(long seconds)   // time passes, the timer fires, the chart delivers its events
 {
     for(const long end = terminal.utc + seconds; terminal.utc < end;)
@@ -772,6 +773,80 @@ CASE(the_debug_log_keeps_its_pace_when_the_clock_moves_back)
     expect_eq(lines("Waiting for heartbeat interval"), waits, "as many lines about the wait as before");
     expect_eq(lines("Dynamic data - Connected"), reads, "and about the account");
     expect(waits != "0" && reads != "0", "there are some");
+}
+static void timeframe_changed_in(int hours)   // the customer lives so many hours east of UTC
+{
+    terminal.zone = hours * 3600;
+    terminal.local_time += hours * 3600;
+    attach_indicator();
+    run(100);
+    detach(REASON_CHARTCHANGE);
+    attach_indicator();   // the token is good for 200 seconds more
+    run(90);
+    expect_eq(times("/robot/start"), "0", "the session of the first start goes on");
+    expect_eq(times("/robot/end"), "", "it never ended");
+    expect_eq(heartbeats_taken(), "1,2,3,4", "the server sees one row of heartbeats");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+CASE(saved_session_resumes_in_utc_plus_zone) { timeframe_changed_in(2); }
+CASE(saved_session_resumes_in_utc_minus_zone) { timeframe_changed_in(-5); }
+CASE(expired_saved_session_is_not_resumed_in_utc_minus_zone)
+{
+    terminal.zone = -5 * 3600;
+    terminal.local_time -= 5 * 3600;
+    attach_indicator();
+    run(90);
+    detach(REASON_CHARTCHANGE);
+    run(900);
+    server.active = false;   // the server has ended the silent session by itself
+    attach_indicator();
+    run(90);
+    expect_eq(times("/robot/start"), "0,990", "a new session starts");
+    expect_eq(times("/robot/end"), "", "the old one is not ended again");
+    expect(program && server.active, "and the indicator is in it");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+static void saved_session_makes_room(int deinit_reason, long later, const char *key)
+{
+    attach_indicator();
+    run(90);
+    detach(deinit_reason);
+    run(later);
+    attach_indicator(key);
+    const std::string now = std::to_string(90 + later);
+    expect_eq(times("/robot/end"), now, "the server is asked to end the session that cannot go on");
+    expect_eq(codes("/robot/end"), "200", "which it does");
+    expect_eq(times("/robot/start"), "0," + now, "and then a new one starts, at once");
+    expect_eq(codes("/robot/start"), "200,200", "for which there is room");
+    expect_eq(said("/robot/end", "reason"), "\"normal_shutdown\"", "the old one ended as sessions do");
+    run(90);
+    expect(program && server.active, "the indicator is on the chart, in its new session");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+CASE(a_saved_session_whose_token_has_ended_makes_room_for_a_new_one)
+{
+    saved_session_makes_room(REASON_CHARTCHANGE, 300, KEY);
+    expect_eq(said("/robot/end", "final_stats.shutdown_reason"), "\"Loaded again after the session token had expired\"", "for this reason");
+}
+CASE(a_saved_session_of_another_key_makes_room_for_a_new_one)
+{
+    saved_session_makes_room(REASON_PARAMETERS, 0, "test-api-key-2");   // the customer gives it the licence's new key
+    expect_eq(said("/robot/end", "final_stats.shutdown_reason"), "\"Loaded again with another API key\"", "for this reason");
+}
+CASE(a_saved_session_whose_end_does_not_arrive_is_waited_for)
+{
+    attach_indicator();
+    run(90);
+    detach(REASON_CHARTCHANGE);
+    run(300);
+    server.next("/robot/end", NO_CONNECTION);
+    attach_indicator();
+    run(100);
+    server.active = false;   // the server has ended the silent session by itself
+    run(90);
+    expect_eq(times("/robot/end"), "390", "the end is tried once");
+    expect_eq(times("/robot/start"), "0,390,450,510", "the start is tried until there is room");
+    expect(program && server.active, "and the indicator runs then");
 }
 
 int main(int n, char **names)

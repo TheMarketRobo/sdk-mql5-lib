@@ -53,6 +53,7 @@ private:
     string text_at(CTMKR_JAVal* body, string tmkr_key) const;
     bool   refresh_can_succeed(int http_status, string tmkr_problem) const;
     void   refresh_failed(int http_status, string tmkr_message, string tmkr_body);
+    bool   post_end(string tmkr_token, ENUM_TMKR_END_REASON tmkr_reason, CTMKR_FinalStats* final_stats, string &tmkr_message);
 
 public:
     CTMKR_SessionManager(string api_key, string robot_version_uuid, long magic_number, CTMKR_Context* context);
@@ -61,6 +62,7 @@ public:
     bool start_session();
     bool resume_session(ulong session_id);
     bool end_session(ENUM_TMKR_END_REASON tmkr_reason, CTMKR_FinalStats* final_stats);
+    void end_saved_session(string tmkr_token, long tmkr_expiration, string tmkr_why);
     bool refresh_token();
     string get_refresh_trouble() const;
     
@@ -562,11 +564,68 @@ bool CTMKR_SessionManager::start_session()
 }
 
 //+------------------------------------------------------------------+
-//| End the current session: POST /robot/end {reason, final_stats}    |
+//| POST /robot/end {reason, final_stats}                             |
 //| (aws contracts/api/robot/components/robot-end.yaml). `reason` is  |
 //| one of the contract's six values; the detail rides in             |
 //| final_stats.shutdown_reason. The token names the session, so no   |
 //| session_id is sent (SDK <= 1.4.4 sent one the server never read). |
+//| Returns whether the server ended it, and says so in tmkr_message. |
+//+------------------------------------------------------------------+
+bool CTMKR_SessionManager::post_end(string tmkr_token, ENUM_TMKR_END_REASON tmkr_reason, CTMKR_FinalStats* final_stats,
+                                    string &tmkr_message)
+{
+    tmkr_message = "End session failed. No HTTP response.";   // nor a request, when there is no memory for one
+    CTMKR_JAVal* payload = new CTMKR_JAVal(TMKR_JA_OBJECT);
+    if(payload == NULL) return false;
+
+    CTMKR_JAVal* reason_val = new CTMKR_JAVal();
+    if(reason_val == NULL) { delete payload; return false; }
+    reason_val.set_string(TMKREndReasonName(tmkr_reason));
+    payload.Add("reason", reason_val);
+
+    if(CheckPointer(final_stats) != POINTER_INVALID)
+    {
+        payload.Add("final_stats", final_stats.to_json());
+    }
+
+    string payload_str = payload.to_string();
+    CTMKR_HttpResponse* response = m_context.http_service.post("/robot/end", tmkr_token, payload_str);
+    delete payload;
+
+    // No response object at all (allocation failure) — never dereference it.
+    if(CheckPointer(response) == POINTER_INVALID) return false;
+
+    bool tmkr_ended = (response.code == 200);
+    tmkr_message = "Session terminated successfully.";
+    if(!tmkr_ended)
+        tmkr_message = "End session failed. Code: " + (string)response.code + ", Body: " + TmrRedactForLog(response.body);
+    delete response;
+    return tmkr_ended;
+}
+
+//+------------------------------------------------------------------+
+//| End a saved session that cannot go on, before a new one starts:   |
+//| while it is open it counts for the license. The server takes a    |
+//| token for that TMKR_TOKEN_REFRESH_GRACE_SECONDS after its expiry; |
+//| by then it has ended a session it no longer hears from. An end    |
+//| that does not arrive changes nothing: the start waits for it.     |
+//+------------------------------------------------------------------+
+void CTMKR_SessionManager::end_saved_session(string tmkr_token, long tmkr_expiration, string tmkr_why)
+{
+    if((long)TimeGMT() >= tmkr_expiration + TMKR_TOKEN_REFRESH_GRACE_SECONDS) return;
+
+    CTMKR_FinalStats tmkr_stats;
+    tmkr_stats.set_shutdown_reason(tmkr_why);
+    string tmkr_message = "";
+    if(post_end(tmkr_token, TMKR_END_NORMAL_SHUTDOWN, GetPointer(tmkr_stats), tmkr_message))
+    {
+        if(SDKShouldLogInfo()) Print("SDK Info: Saved session: ", tmkr_message);
+    }
+    else if(SDKShouldLogWarning()) Print("SDK Warning: Saved session: ", tmkr_message);
+}
+
+//+------------------------------------------------------------------+
+//| End the current session                                           |
 //+------------------------------------------------------------------+
 bool CTMKR_SessionManager::end_session(ENUM_TMKR_END_REASON tmkr_reason, CTMKR_FinalStats* final_stats)
 {
@@ -586,47 +645,15 @@ bool CTMKR_SessionManager::end_session(ENUM_TMKR_END_REASON tmkr_reason, CTMKR_F
     start_event.session_id = m_session_id;
     Fire_Termination_Start_Event(0, start_event);
     
-    CTMKR_JAVal* payload = new CTMKR_JAVal(TMKR_JA_OBJECT);
-    if(payload == NULL) return false;
-
-    CTMKR_JAVal* reason_val = new CTMKR_JAVal();
-    if(reason_val == NULL) { delete payload; return false; }
-    reason_val.set_string(TMKREndReasonName(tmkr_reason));
-    payload.Add("reason", reason_val);
-
-    if(CheckPointer(final_stats) != POINTER_INVALID)
-    {
-        payload.Add("final_stats", final_stats.to_json());
-    }
-    
-    string payload_str = payload.to_string();
-    CTMKR_HttpResponse* response = m_context.http_service.post("/robot/end", m_context.token_manager.get_token(), payload_str);
-    delete payload;
-
-    bool success = false;
     string tmkr_message = "";
-    
-    if(CheckPointer(response) == POINTER_INVALID)
-    {
-        // No response object at all (allocation failure) — never dereference it.
-        tmkr_message = "End session failed. No HTTP response.";
-        Print("SDK Error: ", tmkr_message);
-    }
-    else if(response.code == 200)
+    bool success = post_end(m_context.token_manager.get_token(), tmkr_reason, final_stats, tmkr_message);
+    if(success)
     {
         m_is_active = false;
-        success = true;
-        tmkr_message = "Session terminated successfully.";
         if(SDKShouldLogInfo()) Print("SDK Info: ", tmkr_message);
-        delete response;
     }
-    else
-    {
-        tmkr_message = "End session failed. Code: " + (string)response.code + ", Body: " + TmrRedactForLog(response.body);
-        Print("SDK Error: ", tmkr_message);
-        delete response;
-    }
-    
+    else Print("SDK Error: ", tmkr_message);
+
     STMKR_TerminationEvent end_event;
     end_event.reason = tmkr_detail;
     end_event.success = success;
