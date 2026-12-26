@@ -19,6 +19,9 @@
 #define TMKR_CONFIG_ERROR_FIELD_NOT_FOUND  "FIELD_NOT_FOUND"
 #define TMKR_CONFIG_ERROR_READ_ONLY_FIELD  "READ_ONLY_FIELD"
 
+// What the customer reads when the product's code has switched config changes off
+#define TMKR_CONFIG_CHANGES_ARE_OFF "This robot does not accept changes to its settings while it is running."
+
 /**
  * @class CConfigurationManager
  * @brief Manages the robot's configuration, including validation and updates.
@@ -103,13 +106,13 @@ bool CTMKR_ConfigurationManager::validate_initial_config(const CTMKR_JAVal &serv
 //+------------------------------------------------------------------+
 void CTMKR_ConfigurationManager::process_change_request(const CTMKR_JAVal &change_request)
 {
-    if(!m_enabled)
-    {
-        if(SDKShouldLogInfo()) Print("SDK Info: Config change request received but feature is DISABLED. Ignoring.");
-        return;
-    }
-    
+    if(change_request.get_type() == TMKR_JA_NULL) return;   // the server's word for "no change"
     if(CheckPointer(m_robot_config) == POINTER_INVALID) return;
+
+    // A product can switch config changes off in its code. The request is answered all the same: the
+    // server asks again at every heartbeat until it is, and the customer reads why nothing changed.
+    if(!m_enabled && SDKShouldLogInfo())
+        Print("SDK Info: Config change request received but feature is DISABLED. Rejecting it.");
 
     clear_pending_results();
     m_pending_change_results = new CTMKR_JAVal(TMKR_JA_OBJECT);
@@ -187,8 +190,8 @@ void CTMKR_ConfigurationManager::process_change_request(const CTMKR_JAVal &chang
             rv_val.set_string(new_value_str);
             result_item.Add("requested_value", rv_val);
             
-            string tmkr_reason = "";
-            if(m_robot_config.validate_field(field_name, new_value_str, tmkr_reason))
+            string tmkr_reason = m_enabled ? "" : TMKR_CONFIG_CHANGES_ARE_OFF;
+            if(m_enabled && m_robot_config.validate_field(field_name, new_value_str, tmkr_reason))
             {
                 // Capture the pre-update value for the change event (see the fire below).
                 string tmkr_old_value = m_robot_config.get_field_as_string(field_name);
@@ -227,7 +230,7 @@ void CTMKR_ConfigurationManager::process_change_request(const CTMKR_JAVal &chang
                 
                 // error_code
                 CTMKR_JAVal* ec_val = new CTMKR_JAVal();
-                ec_val.set_string(TMKR_CONFIG_ERROR_INVALID_VALUE);
+                ec_val.set_string(m_enabled ? TMKR_CONFIG_ERROR_INVALID_VALUE : TMKR_CONFIG_ERROR_READ_ONLY_FIELD);
                 result_item.Add("error_code", ec_val);
                 
                 // error_message
@@ -261,7 +264,6 @@ void CTMKR_ConfigurationManager::process_change_request(const CTMKR_JAVal &chang
 //+------------------------------------------------------------------+
 CTMKR_JAVal* CTMKR_ConfigurationManager::get_pending_results()
 {
-    if(!m_enabled) return NULL;
     return m_pending_change_results;
 }
 

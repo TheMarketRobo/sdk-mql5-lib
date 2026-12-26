@@ -220,6 +220,36 @@ CASE(a_config_change_is_applied_once_and_acknowledged)
     expect_eq(said(*answer, "config_change_results.results.0.accepted"), "true", "was accepted");
     expect(server.change.empty(), "the server stops asking");
 }
+CASE(a_start_that_brings_no_config_change_is_not_answered)   // it says null
+{
+    attach_robot();
+    run(70);
+    expect_eq(said("/robot/heartbeat", "config_change_results.status"), "absent,absent", "nobody asked for a change");
+}
+class KeepsItsInputs : public Robot   // its code switches config changes off
+{
+public:
+    KeepsItsInputs() { set_enable_config_change_requests(false); }
+};
+CASE(disabled_config_changes_are_rejected_not_ignored)
+{
+    attach<KeepsItsInputs>();
+    run(30);
+    server.change = R"({"id":"7","request":[{"field_name":"max_trades","new_value":5}],"created_at":"2025-12-21T10:00:30.000Z"})";
+    run(210);
+    expect(max_trades == 3 && inputs_set == 0 && inputs_told == 0, "the robot keeps its value, and nobody asks it");
+    expect_eq(said("/robot/heartbeat", "config_change_results.request_id"), "absent,absent,\"7\",absent",
+              "the heartbeat after the one that brought the change answers it");
+    expect_eq(said("/robot/heartbeat", "config_change_results.status"), "absent,absent,\"all_rejected\",absent", "with a no");
+    const std::string item = "config_change_results.results.0.";
+    expect_eq(said("/robot/heartbeat", item + "field_name"), "absent,absent,\"max_trades\",absent", "for this input");
+    expect_eq(said("/robot/heartbeat", item + "accepted"), "absent,absent,false,absent", "which was not accepted");
+    expect_eq(said("/robot/heartbeat", item + "error_code"), "absent,absent,\"READ_ONLY_FIELD\",absent", "because it cannot be changed now");
+    expect_eq(said("/robot/heartbeat", item + "error_message"),
+              "absent,absent,\"This robot does not accept changes to its settings while it is running.\",absent", "in words for the customer");
+    expect(server.change.empty(), "the server stops asking");
+    expect(program && server.active && terminal.alerts.empty(), "the robot goes on, and the customer sees no alert");
+}
 CASE(a_termination_the_server_asks_for_removes_the_robot)
 {
     attach_robot();

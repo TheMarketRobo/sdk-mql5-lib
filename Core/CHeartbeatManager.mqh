@@ -364,8 +364,7 @@ void CTMKR_HeartbeatManager::process_heartbeat_response(const CTMKR_JAVal &respo
     // Clear pending change results only for robots (indicators never have them)
     if(m_context.is_robot())
     {
-        if(m_context.config_manager.is_enabled())
-            m_context.config_manager.clear_pending_results();
+        m_context.config_manager.clear_pending_results();
         
         if(m_context.symbol_manager.is_enabled())
             m_context.symbol_manager.clear_pending_results();

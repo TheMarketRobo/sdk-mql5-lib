@@ -125,7 +125,7 @@ void CTMKR_Options::set_enable_config_change_requests(bool enable)
     if(!enable)
     {
         if(SDKShouldLogInfo()) Print("SDK Info: Configuration change requests DISABLED. ",
-              "Server config change requests will be ignored.");
+              "Server config change requests will be rejected.");
     }
 }
 
