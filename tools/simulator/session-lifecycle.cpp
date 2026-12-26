@@ -775,23 +775,29 @@ CASE(a_start_without_an_account_waits_ten_seconds_whatever_the_clock_does)
     attach_robot();
     expect_eq(times("/robot/start"), "10", "the start goes out after ten seconds");
 }
+CASE(heartbeats_go_on_while_the_market_is_closed)
+{
+    terminal.meanwhile = [] { terminal.server_time = START; };   // TimeCurrent() is the time of the last quote
+    attach_robot();
+    run(150);
+    expect_eq(times("/robot/heartbeat"), "1,61,121", "one interval apart, while no quote comes in");
+}
 CASE(the_debug_log_keeps_its_pace_when_the_clock_moves_back)
 {
     TMKRSetLogLevel(TMKR_LOG_ALL);
-    const auto lines = [](const char *text)   // of the next 90 seconds
+    server.interval = 30;
+    attach_robot();
+    run(90);
+    terminal.local_time -= 3600;
+    terminal.journal.clear();
+    run(240);
+    const auto lines = [](const char *text)
     {
-        terminal.journal.clear();
-        run(90);
         return std::to_string(std::count_if(terminal.journal.begin(), terminal.journal.end(),
                                             [&](const std::string &line) { return line.find(text) != std::string::npos; }));
     };
-    attach_robot();
-    run(90);
-    const std::string waits = lines("Waiting for heartbeat interval"), reads = lines("Dynamic data - Connected");
-    terminal.local_time -= 3600;
-    expect_eq(lines("Waiting for heartbeat interval"), waits, "as many lines about the wait as before");
-    expect_eq(lines("Dynamic data - Connected"), reads, "and about the account");
-    expect(waits != "0" && reads != "0", "there are some");
+    expect_eq(lines("Waiting for heartbeat interval"), "8", "in four minutes a line about the wait every 30 seconds");
+    expect_eq(lines("Dynamic data - Connected"), "4", "and one about the account every minute");
 }
 static void timeframe_changed_in(int hours)   // the customer lives so many hours east of UTC
 {
@@ -868,30 +874,34 @@ CASE(a_saved_session_whose_end_does_not_arrive_is_waited_for)
     expect(program && server.active, "and the indicator runs then");
 }
 // MetaTrader 5 does not say whether it unloads the old copy of an indicator before it loads the new one, or after.
-static void load_the_new_copy_first()
+static void load_the_new_copy_first(long seconds = 0)   // the old one is unloaded so much later
 {
     if(!program) return expect(false, "an indicator is on the chart, to be loaded again");
     const std::shared_ptr<CTMKR_RobotBase> old_copy = program;
     attach_indicator();
+    run(seconds);
     const int timer = terminal.timer;   // each copy has one of its own
     const ulong timer_at = terminal.timer_at;
     old_copy->on_deinit(REASON_CHARTCHANGE);
     terminal.timer = timer;
     terminal.timer_at = timer_at;
 }
-CASE(a_new_copy_that_is_loaded_first_goes_on_in_the_session_of_the_old_one)
+static void new_copy_goes_on_in_the_session_of_the_old_one(long seconds)
 {
     attach_indicator();
     run(90);
-    load_the_new_copy_first();
+    load_the_new_copy_first(seconds);
     run(90);
     expect_eq(times("/robot/start"), "0,90", "the new copy asks once for a session: there is no room, and none is saved yet");
     expect_eq(times("/robot/end"), "", "the session of the first start goes on");
     expect_eq(heartbeats_taken(), "1,2,3,4", "the server sees one row of heartbeats");
     expect(program && program->get_start_refusal() == TMKR_START_OK, "the product can read that all is well");
+    expect(journal_says("Session resumed"), "and so can a reader of the journal, where the refusal is");
     expect(terminal.files.empty(), "a saved session is used once");
     expect(terminal.alerts.empty(), "the customer sees no alert");
 }
+CASE(a_new_copy_that_is_loaded_first_goes_on_in_the_session_of_the_old_one) { new_copy_goes_on_in_the_session_of_the_old_one(0); }
+CASE(a_new_copy_that_is_loaded_first_waits_quietly_for_the_old_one) { new_copy_goes_on_in_the_session_of_the_old_one(8); }
 CASE(a_new_copy_that_is_loaded_first_and_gets_a_session_ends_the_one_of_the_old_copy)
 {
     static Server second;   // the licence allows two sessions: what the first server refuses is for this one
@@ -964,6 +974,7 @@ static void computer_clock_is_set_by(long seconds)   // while a token lives, and
     terminal.local_time += seconds;
     run(110);
     expect_eq(times("/robot/refresh"), "240,480,510,540", "each token is replaced in time, with a try every 30 seconds");
+    expect_eq(times("/robot/heartbeat"), "1,61,121,181,241,301,361,421,481,541", "and the heartbeats keep their pace");
     expect(program && server.active, "the robot is on the chart, in its session");
     expect(terminal.alerts.empty(), "the customer sees no alert");
 }
