@@ -123,7 +123,8 @@ private:
     std::map<std::string, std::deque<Reply>> script;
     std::string token;              // the one it gave last
     std::map<std::string, long> expires;   // when each token of the session runs out
-    int sessions = 0, tokens = 0;
+    int session = 0, tokens = 0;
+    inline static int sessions = 0;   // that all servers have opened: no two of them have the same number
 
     static std::string base64url(const std::string &in)
     {
@@ -144,7 +145,7 @@ private:
         const long end = terminal.utc + token_lifetime;
         const std::string issued = tells_lifetime ? ",\"iat\":" + std::to_string(terminal.utc) : "";
         token = base64url("{\"alg\":\"HS256\"}") + "." +
-                base64url("{\"jti\":\"" + std::to_string(++tokens) + "\",\"session_id\":\"" + std::to_string(sessions) + "\"" +
+                base64url("{\"jti\":\"" + std::to_string(++tokens) + "\",\"session_id\":\"" + std::to_string(session) + "\"" +
                           issued + ",\"exp\":" + std::to_string(end) + "}") + ".c2ln";
         expires[token] = end;
         return "\"jwt\":\"" + token + "\"" + (tells_lifetime ? ",\"expires_in\":" + std::to_string(token_lifetime) : "");
@@ -180,8 +181,8 @@ private:
         active = true;
         accepted.clear();
         expires.clear();
-        sessions++;
-        return Reply{200, "{" + new_token() + ",\"session_id\":\"" + std::to_string(sessions) + "\"" +
+        session = ++sessions;
+        return Reply{200, "{" + new_token() + ",\"session_id\":\"" + std::to_string(session) + "\"" +
                           (config.empty() ? "" : ",\"robot_config\":" + config + ",\"robot_config_change_request\":" +
                                                (change.empty() ? "null" : change)) + "}"};
     }

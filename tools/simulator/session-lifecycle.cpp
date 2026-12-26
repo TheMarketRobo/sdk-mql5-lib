@@ -870,6 +870,7 @@ CASE(a_saved_session_whose_end_does_not_arrive_is_waited_for)
 // MetaTrader 5 does not say whether it unloads the old copy of an indicator before it loads the new one, or after.
 static void load_the_new_copy_first()
 {
+    if(!program) return expect(false, "an indicator is on the chart, to be loaded again");
     const std::shared_ptr<CTMKR_RobotBase> old_copy = program;
     attach_indicator();
     const int timer = terminal.timer;   // each copy has one of its own
@@ -910,6 +911,34 @@ CASE(a_new_copy_that_is_loaded_first_and_gets_a_session_ends_the_one_of_the_old_
     expect_eq(said("/robot/end", "final_stats.shutdown_reason"), "\"Loaded again in a new session\"", "for this reason");
     expect(program && !server.active && second.active, "one session is open");
     expect(terminal.files.empty(), "no file stays behind");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+// Another program on the computer, one that makes a backup say, can have the file of a saved session open: the
+// terminal reads the file then, and cannot delete it.
+CASE(a_saved_session_whose_file_stays_goes_on)
+{
+    terminal.keeps_files = true;
+    timeframe_changed_in(0);
+}
+CASE(a_saved_session_whose_file_stays_is_ended_once)
+{
+    terminal.keeps_files = true;
+    a_saved_session_whose_end_does_not_arrive_is_waited_for();
+}
+CASE(a_new_copy_that_finds_an_older_file_of_its_session_goes_on)
+{
+    terminal.keeps_files = true;
+    attach_indicator();
+    run(230);
+    detach(REASON_CHARTCHANGE);
+    attach_indicator();
+    run(20);                     // the token is replaced: the one in the file does not count any more
+    load_the_new_copy_first();   // it reads that file, and then the old copy writes the token that counts
+    run(300);
+    expect_eq(times("/robot/start"), "0", "the session of the first start goes on");
+    expect_eq(times("/robot/end"), "", "it never ended");
+    expect_eq(codes("/robot/refresh"), "200,200", "each new token is asked for with the one that counts");
+    expect_eq(heartbeats_taken(), "1,2,3,4,5,6,7,8,9,10", "the server sees one row of heartbeats");
     expect(terminal.alerts.empty(), "the customer sees no alert");
 }
 static void computer_clock_is_off_by(long seconds)   // and its time zone is right

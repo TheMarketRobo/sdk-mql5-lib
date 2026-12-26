@@ -307,6 +307,7 @@ struct Terminal
     int last_error = 0;                 // GetLastError()
     std::map<std::string, std::string> files;            // by name; they outlive the program that wrote them
     std::map<int, OpenFile> open_files;
+    bool keeps_files = false;           // another program on the computer has them open, and FileDelete() fails
     std::map<long, NetHandle> net;      // wininet.dll's open handles
     uint system_error = 0;              // and kernel32::GetLastError()
     int last_handle = 0;
@@ -495,7 +496,7 @@ inline OpenFile &open_file(int handle)
     return terminal.open_files[handle];
 }
 inline void FileClose(int handle) { open_file(handle); terminal.open_files.erase(handle); }
-inline bool FileDelete(const string &name, int = 0) { return terminal.files.erase(name.s) > 0; }
+inline bool FileDelete(const string &name, int = 0) { return !terminal.keeps_files && terminal.files.erase(name.s) > 0; }
 inline uint FileWriteString(int handle, const string &text, int = -1)
 { terminal.files[open_file(handle).name] += text.s; return (uint)text.s.size(); }
 inline string FileReadString(int handle, int = -1)

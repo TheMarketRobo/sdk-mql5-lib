@@ -50,6 +50,7 @@ private:
     uint m_start_last_try;    // and at the last one
 
     uint m_loaded_at;         // GetTickCount() when the program was loaded
+    string m_saved_line;      // the saved session it read last: the terminal cannot always delete the file
 
 public:
     CTMKR_SessionManager*       session_manager;
@@ -125,6 +126,7 @@ CTMKR_Context::CTMKR_Context(string api_key, string robot_version_uuid, long mag
     m_start_first_try     = 0;
     m_start_last_try      = 0;
     m_loaded_at           = GetTickCount();
+    m_saved_line          = "";
     session_manager       = NULL;
     heartbeat_manager     = NULL;
     token_manager         = NULL;
@@ -304,8 +306,9 @@ bool CTMKR_Context::try_restore_session()
     FileClose(handle);
     FileDelete(fname);
 
-    if(tmkr_line == "")
+    if(tmkr_line == "" || tmkr_line == m_saved_line)
         return false;
+    m_saved_line = tmkr_line;
 
     // Parse: session_id|expires_in|expiration_ts|api_key|jwt
     string parts[];
@@ -323,7 +326,7 @@ bool CTMKR_Context::try_restore_session()
     string saved_jwt     = parts[4];
 
     // The old copy of this indicator has saved it only now, and this copy has started one of its own
-    if(session_manager.is_session_active())
+    if(session_manager.is_session_active() && saved_sid != session_manager.get_session_id())
     {
         session_manager.end_saved_session(saved_jwt, saved_exp_ts, "Loaded again in a new session");
         return false;
