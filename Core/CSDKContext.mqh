@@ -49,6 +49,8 @@ private:
     uint m_start_first_try;   // GetTickCount() at the first try
     uint m_start_last_try;    // and at the last one
 
+    uint m_loaded_at;         // GetTickCount() when the program was loaded
+
 public:
     CTMKR_SessionManager*       session_manager;
     CTMKR_HeartbeatManager*     heartbeat_manager;
@@ -67,6 +69,7 @@ public:
     bool start();
     bool is_start_waiting() const;
     bool is_start_due() const;
+    bool is_just_loaded() const;
     bool try_restore_session();
     void save_session_state();
     void clear_session_state();
@@ -121,6 +124,7 @@ CTMKR_Context::CTMKR_Context(string api_key, string robot_version_uuid, long mag
     m_start_waiting       = false;
     m_start_first_try     = 0;
     m_start_last_try      = 0;
+    m_loaded_at           = GetTickCount();
     session_manager       = NULL;
     heartbeat_manager     = NULL;
     token_manager         = NULL;
@@ -225,6 +229,12 @@ bool CTMKR_Context::is_start_due() const
 }
 
 //+------------------------------------------------------------------+
+//| Whether the old copy of this indicator can still be loaded, and   |
+//| has not saved its session yet: see TMKR_RELOAD_SECONDS            |
+//+------------------------------------------------------------------+
+bool CTMKR_Context::is_just_loaded() const { return TMR_SecondsSince(m_loaded_at) <= TMKR_RELOAD_SECONDS; }
+
+//+------------------------------------------------------------------+
 //| Build the state filename unique to this chart + API key           |
 //+------------------------------------------------------------------+
 string CTMKR_Context::get_state_filename() const
@@ -273,7 +283,8 @@ void CTMKR_Context::save_session_state()
 
 //+------------------------------------------------------------------+
 //| Try to restore a previously saved session. Returns true if the    |
-//| session was successfully resumed (no /robot/start needed).        |
+//| session was successfully resumed (no /robot/start needed). One    |
+//| that cannot go on, or need not, is ended at the server.           |
 //+------------------------------------------------------------------+
 bool CTMKR_Context::try_restore_session()
 {
@@ -311,6 +322,13 @@ bool CTMKR_Context::try_restore_session()
     string saved_api_key = parts[3];
     string saved_jwt     = parts[4];
 
+    // The old copy of this indicator has saved it only now, and this copy has started one of its own
+    if(session_manager.is_session_active())
+    {
+        session_manager.end_saved_session(saved_jwt, saved_exp_ts, "Loaded again in a new session");
+        return false;
+    }
+
     // Validate the API key matches (user might have changed inputs)
     if(saved_api_key != session_manager.get_api_key())
     {
@@ -336,7 +354,9 @@ bool CTMKR_Context::try_restore_session()
     }
 
     session_manager.resume_session(saved_sid);
-    if(SDKShouldLogInfo()) Print("SDK Info: Session resumed after chart reinit (session ", saved_sid, ").");
+    // Always printed after a start that was refused: the journal says that one failed.
+    if(m_start_waiting || SDKShouldLogInfo()) Print("SDK Info: Session resumed after chart reinit (session ", saved_sid, ").");
+    m_start_waiting = false;
     return true;
 }
 
@@ -418,6 +438,9 @@ void CTMKR_Context::on_timer()
         if(SDKShouldLogDebug()) Print("SDK Debug: on_timer() - Session is NOT ACTIVE, skipping heartbeat");
         return;
     }
+
+    // The old copy of an indicator can be unloaded after this one was loaded: the session it saves is ended.
+    if(is_indicator() && is_just_loaded()) try_restore_session();
 
     // A session started before the terminal's first quote gets its server start time at that quote.
     session_manager.settle_start_time();

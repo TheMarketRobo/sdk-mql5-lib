@@ -620,7 +620,9 @@ CASE(refused_start_is_waited_out_by_an_indicator)   // whose OnInit() may not wa
     server.next("/robot/start", FULL, 6);
     expect(attach_indicator() == INIT_SUCCEEDED && terminal.utc == START, "OnInit() succeeds, at once");
     expect(program && program->get_start_refusal() == TMKR_START_MAX_SESSIONS, "the reason can be read while it waits");
-    run(450);
+    run(15);
+    expect(terminal.alerts.size() == 1, "the customer is told within seconds");
+    run(435);
     expect_eq(times("/robot/start"), "0,60,120,180,240,300,360", "the start is tried again every minute");
     expect(program && program->get_start_refusal() == TMKR_START_OK && server.active, "and it runs once a session is free");
     expect_eq(times("/robot/heartbeat"), "361,421", "with its heartbeats");
@@ -847,6 +849,51 @@ CASE(a_saved_session_whose_end_does_not_arrive_is_waited_for)
     expect_eq(times("/robot/end"), "390", "the end is tried once");
     expect_eq(times("/robot/start"), "0,390,450,510", "the start is tried until there is room");
     expect(program && server.active, "and the indicator runs then");
+}
+// MetaTrader 5 does not say whether it unloads the old copy of an indicator before it loads the new one, or after.
+static void load_the_new_copy_first()
+{
+    const std::shared_ptr<CTMKR_RobotBase> old_copy = program;
+    attach_indicator();
+    const int timer = terminal.timer;   // each copy has one of its own
+    const ulong timer_at = terminal.timer_at;
+    old_copy->on_deinit(REASON_CHARTCHANGE);
+    terminal.timer = timer;
+    terminal.timer_at = timer_at;
+}
+CASE(a_new_copy_that_is_loaded_first_goes_on_in_the_session_of_the_old_one)
+{
+    attach_indicator();
+    run(90);
+    load_the_new_copy_first();
+    run(90);
+    expect_eq(times("/robot/start"), "0,90", "the new copy asks once for a session: there is no room, and none is saved yet");
+    expect_eq(times("/robot/end"), "", "the session of the first start goes on");
+    expect_eq(heartbeats_taken(), "1,2,3,4", "the server sees one row of heartbeats");
+    expect(program && program->get_start_refusal() == TMKR_START_OK, "the product can read that all is well");
+    expect(terminal.files.empty(), "a saved session is used once");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+CASE(a_new_copy_that_is_loaded_first_and_gets_a_session_ends_the_one_of_the_old_copy)
+{
+    static Server second;   // the licence allows two sessions: what the first server refuses is for this one
+    terminal.server = [](const std::string &, const std::string &)
+    {
+        const Reply reply = server.answer(terminal.requests.back());
+        return reply.code < 400 ? reply : second.answer(terminal.requests.back());
+    };
+    attach_indicator();
+    run(90);
+    load_the_new_copy_first();
+    expect(server.active && second.active, "both copies have a session");
+    run(90);
+    expect_eq(times("/robot/start"), "0,90", "the new copy starts its own at once");
+    expect_eq(times("/robot/end"), "91", "and ends the one of the old copy, which nobody needs any more");
+    expect_eq(said("/robot/end", "reason"), "\"normal_shutdown\"", "as sessions end");
+    expect_eq(said("/robot/end", "final_stats.shutdown_reason"), "\"Loaded again in a new session\"", "for this reason");
+    expect(program && !server.active && second.active, "one session is open");
+    expect(terminal.files.empty(), "no file stays behind");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
 }
 
 int main(int n, char **names)

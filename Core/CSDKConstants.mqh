@@ -375,6 +375,14 @@
 #define TMKR_START_WAIT_SECONDS 420
 
 /**
+ * When the symbol or the timeframe of the chart changes, or an input, the terminal loads a new copy of an
+ * indicator. MetaTrader 5 does not say whether it unloads the old copy before that or after it. For this
+ * many seconds the new copy looks for the session that the old one saves, before it tells the customer
+ * that it waits for a free session: the one that is open can be its own.
+ */
+#define TMKR_RELOAD_SECONDS 10
+
+/**
  * Default heartbeat interval in seconds.
  * This is the fallback interval if the server doesn't specify one.
  */
