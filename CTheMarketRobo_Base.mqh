@@ -807,6 +807,8 @@ int CTMKR_RobotBase::on_init(string api_key)
 //| Returns true for deinit reasons where MT5 will reinitialize the   |
 //| indicator (chart change, parameter change, recompile, etc.).      |
 //| The session should be preserved, not terminated.                   |
+//| Not so for REASON_ACCOUNT: MT5 reinitializes the indicator then    |
+//| too, but a session is of one trading account.                      |
 //+------------------------------------------------------------------+
 bool IsNonDestructiveDeinit(int tmkr_reason)
 {
@@ -815,10 +817,9 @@ bool IsNonDestructiveDeinit(int tmkr_reason)
         case REASON_CHARTCHANGE:   // 3 — symbol or period changed
         case REASON_PARAMETERS:    // 5 — input parameters changed
         case REASON_RECOMPILE:     // 2 — recompiled
-        case REASON_ACCOUNT:       // 6 — account changed
         case REASON_TEMPLATE:      // 8 — template applied
             return true;
-        default:                   // 0-PROGRAM, 1-REMOVE, 4-CHARTCLOSE, others
+        default:                   // 0-PROGRAM, 1-REMOVE, 4-CHARTCLOSE, 6-ACCOUNT, others
             return false;
     }
 }
@@ -854,7 +855,7 @@ void CTMKR_RobotBase::on_deinit(const int tmkr_reason)
     else
     {
         // Destructive deinit (or robot mode): terminate the session normally.
-        m_sdk_context.clear_kill_file();  // User explicitly removed — allow fresh start later
+        m_sdk_context.clear_kill_file();  // Removed, or on another account — allow a fresh start later
         m_sdk_context.terminate(TMKREndReasonForDeinit(tmkr_reason),
                                 tmkr_label + " Shutdown: reason " + (string)tmkr_reason);
         m_sdk_context.clear_session_state();

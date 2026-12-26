@@ -202,7 +202,7 @@ public:
 //--- constants (the numbers are this file's own) --------------------------------------------------
 enum {
     INVALID_HANDLE = -1, INIT_SUCCEEDED = 0, INIT_FAILED = 1, CHARTEVENT_CUSTOM = 1000,
-    TIME_DATE = 1, TIME_MINUTES = 2, TIME_SECONDS = 4, CP_UTF8 = 65001, FILE_READ = 1, FILE_WRITE = 2, FILE_TXT = 4,
+    TIME_DATE = 1, TIME_MINUTES = 2, TIME_SECONDS = 4, CP_ACP = 0, CP_UTF8 = 65001, FILE_READ = 1, FILE_WRITE = 2, FILE_TXT = 4,
     FILE_ANSI = 8, DRAW_NONE = 0, CHART_WINDOWS_TOTAL = 600, INDICATOR_SHORTNAME,
     REASON_PROGRAM = 0, REASON_REMOVE, REASON_RECOMPILE, REASON_CHARTCHANGE, REASON_CHARTCLOSE,
     REASON_PARAMETERS, REASON_ACCOUNT, REASON_TEMPLATE, REASON_INITFAILED, REASON_CLOSE,
@@ -274,7 +274,7 @@ struct Request
     int code = 0;          // the answer's code; 0: the program got none
 };
 struct NetHandle { Request request; Reply reply; long timeout = 30000; size_t read = 0; };   // one of wininet.dll's
-struct OpenFile { std::string name; size_t at; };
+struct OpenFile { std::string name; size_t at; bool utf8; };
 struct ChartEvent { int id; long number; double real; string text; };
 struct Terminal
 {
@@ -482,12 +482,12 @@ inline long ChartGetInteger(long, int, int = 0) { return 0; }
 
 //--- files: a text is written from its start or read line by line ---------------------------------
 inline bool FileIsExist(const string &name, int = 0) { return terminal.files.count(name.s) > 0; }
-inline int FileOpen(const string &name, int flags, short = 0, uint = 0)
+inline int FileOpen(const string &name, int flags, short = 0, uint page = CP_ACP)
 {
     if(!(flags & FILE_TXT) || !(flags & FILE_READ) == !(flags & FILE_WRITE)) mql_stop("this way to open a file is not simulated");
     if(flags & FILE_WRITE) terminal.files[name.s].clear();
     else if(!FileIsExist(name)) { terminal.last_error = 5004; return INVALID_HANDLE; }
-    terminal.open_files[++terminal.last_handle] = OpenFile{name.s, 0};
+    terminal.open_files[++terminal.last_handle] = OpenFile{name.s, 0, page == CP_UTF8};
     return terminal.last_handle;
 }
 inline OpenFile &open_file(int handle)
@@ -497,8 +497,15 @@ inline OpenFile &open_file(int handle)
 }
 inline void FileClose(int handle) { open_file(handle); terminal.open_files.erase(handle); }
 inline bool FileDelete(const string &name, int = 0) { return !terminal.keeps_files && terminal.files.erase(name.s) > 0; }
+// The computer's own code page (CP_ACP) has one byte for a letter, and here the English ones only: another is lost.
+template <class Text> std::string in_own_page(const Text &letters)
+{ std::string s; for(auto c : letters) s += c & ~0x7F ? '?' : (char)c; return s; }
 inline uint FileWriteString(int handle, const string &text, int = -1)
-{ terminal.files[open_file(handle).name] += text.s; return (uint)text.s.size(); }
+{
+    const OpenFile &file = open_file(handle);
+    terminal.files[file.name] += file.utf8 ? text.s : in_own_page(utf16(text.s));
+    return (uint)text.s.size();
+}
 inline string FileReadString(int handle, int = -1)
 {
     OpenFile &file = open_file(handle);
@@ -506,7 +513,7 @@ inline string FileReadString(int handle, int = -1)
     const size_t end = std::min(all.find("\r\n", file.at), all.size());
     const std::string line = all.substr(file.at, end - file.at);
     file.at = std::min(end + 2, all.size());
-    return line;
+    return file.utf8 ? line : in_own_page(line);
 }
 
 //--- the network --------------------------------------------------------------------------------

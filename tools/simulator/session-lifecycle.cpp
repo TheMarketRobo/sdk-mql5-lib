@@ -887,7 +887,7 @@ CASE(a_saved_session_whose_end_does_not_arrive_is_waited_for)
     expect(program && server.active, "and the indicator runs then");
 }
 // MetaTrader 5 does not say whether it unloads the old copy of an indicator before it loads the new one, or after.
-static void load_the_new_copy_first(long seconds = 0)   // the old one is unloaded so much later
+static void load_the_new_copy_first(long seconds = 0, int deinit_reason = REASON_CHARTCHANGE)   // the old one is unloaded so much later
 {
     if(!program) return expect(false, "an indicator is on the chart, to be loaded again");
     const std::shared_ptr<CTMKR_RobotBase> old_copy = program;
@@ -895,7 +895,7 @@ static void load_the_new_copy_first(long seconds = 0)   // the old one is unload
     run(seconds);
     const int timer = terminal.timer;   // each copy has one of its own
     const ulong timer_at = terminal.timer_at;
-    old_copy->on_deinit(REASON_CHARTCHANGE);
+    old_copy->on_deinit(deinit_reason);
     terminal.timer = timer;
     terminal.timer_at = timer_at;
 }
@@ -915,14 +915,18 @@ static void new_copy_goes_on_in_the_session_of_the_old_one(long seconds)
 }
 CASE(a_new_copy_that_is_loaded_first_goes_on_in_the_session_of_the_old_one) { new_copy_goes_on_in_the_session_of_the_old_one(0); }
 CASE(a_new_copy_that_is_loaded_first_waits_quietly_for_the_old_one) { new_copy_goes_on_in_the_session_of_the_old_one(8); }
-CASE(a_new_copy_that_is_loaded_first_and_gets_a_session_ends_the_one_of_the_old_copy)
+static Server second;
+static void allow_two_sessions()   // by the licence: what the first server refuses is for the second
 {
-    static Server second;   // the licence allows two sessions: what the first server refuses is for this one
     terminal.server = [](const std::string &, const std::string &)
     {
         const Reply reply = server.answer(terminal.requests.back());
         return reply.code < 400 ? reply : second.answer(terminal.requests.back());
     };
+}
+CASE(a_new_copy_that_is_loaded_first_and_gets_a_session_ends_the_one_of_the_old_copy)
+{
+    allow_two_sessions();
     attach_indicator();
     run(90);
     load_the_new_copy_first();
@@ -963,6 +967,91 @@ CASE(a_new_copy_that_finds_an_older_file_of_its_session_goes_on)
     expect_eq(codes("/robot/refresh"), "200,200", "each new token is asked for with the one that counts");
     expect_eq(heartbeats_taken(), "1,2,3,4,5,6,7,8,9,10", "the server sees one row of heartbeats");
     expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+// A session is of one trading account: a login, at one of the broker's servers.
+CASE(account_change_starts_a_new_indicator_session)
+{
+    attach_indicator();
+    run(90);
+    terminal.login = 7770001;
+    detach(REASON_ACCOUNT);
+    expect(terminal.files.empty(), "no session is saved for the other account");
+    attach_indicator();
+    run(90);
+    expect_eq(said("/robot/start", "static_fields.account_login"), "5551234,7770001", "each account has a session of its own");
+    expect_eq(times("/robot/end"), "90", "and the first one is ended");
+    expect_eq(said("/robot/end", "reason"), "\"user_request\"", "because the customer asked for it");
+    expect_eq(said("/robot/end", "final_stats.shutdown_reason"), "\"Indicator Shutdown: reason 6\"", "with the terminal's reason");
+    expect(program && server.active, "the indicator is on the chart, in its new session");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+CASE(account_change_starts_a_new_session_once_the_old_copy_has_ended_its_own)
+{
+    attach_indicator();
+    run(90);
+    terminal.login = 7770001;
+    load_the_new_copy_first(0, REASON_ACCOUNT);
+    run(90);
+    expect_eq(times("/robot/end"), "90", "the old copy ends its session, when the new one has been refused");
+    expect_eq(times("/robot/start"), "0,90,150", "the new copy tries again after a minute");
+    expect_eq(said("/robot/start", "static_fields.account_login"), "5551234,7770001,7770001", "for its own account");
+    expect(program && program->get_start_refusal() == TMKR_START_OK && server.active, "and is in a session then");
+    expect(terminal.files.empty(), "no session is saved for the other account");
+    expect(terminal.alerts.size() == 1, "the customer was told once that it waits");
+}
+CASE(account_change_ends_the_old_session_when_the_new_one_has_started)
+{
+    allow_two_sessions();
+    attach_indicator();
+    run(90);
+    terminal.login = 7770001;
+    load_the_new_copy_first(0, REASON_ACCOUNT);
+    expect(!server.active && second.active, "one session is open, the one of the new account");
+    run(90);
+    expect_eq(times("/robot/start"), "0,90", "the new copy started it at once");
+    expect_eq(times("/robot/end"), "90", "and the old copy ended the other one");
+    expect(program && second.active, "the indicator is on the chart, in its session");
+    expect(terminal.files.empty(), "no session is saved for the other account");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+CASE(an_indicator_that_was_switched_off_asks_the_server_again_on_another_account)
+{
+    attach_indicator();
+    run(200);
+    server.next("/robot/refresh", EXPIRED);
+    run(60);
+    if(!program) return;   // MetaTrader 5 has taken it off the chart; MetaTrader 4 cannot
+    detach(REASON_CHARTCHANGE);
+    attach_indicator();
+    expect(program->is_killed(), "it stays switched off when the customer picks another timeframe");
+    terminal.login = 7770001;
+    detach(REASON_ACCOUNT);
+    attach_indicator();
+    expect(!program->is_killed() && server.active, "but the server has not judged this account yet: it starts there");
+    expect_eq(said("/robot/start", "static_fields.account_login"), "5551234,7770001", "with a session of its own");
+}
+static void saved_session_of_another_account_makes_room(long at, void (*change_account)())   // so many seconds after the start
+{
+    terminal.meanwhile = [=] { if(terminal.utc == START + at) change_account(); };
+    saved_session_makes_room(REASON_CHARTCHANGE, 10, KEY);   // it is unloaded at 90 and loaded again at 100
+    expect_eq(said("/robot/end", "final_stats.shutdown_reason"), "\"Loaded again on another trading account\"", "for this reason");
+}
+static void use_another_login() { terminal.login = 7770001; }
+CASE(a_saved_session_of_another_login_makes_room_for_a_new_one) { saved_session_of_another_account_makes_room(95, use_another_login); }
+static void use_another_server() { terminal.texts[ACCOUNT_SERVER] = "Another-Live"; }   // which knows someone else by the same login
+CASE(a_saved_session_of_another_server_makes_room_for_a_new_one) { saved_session_of_another_account_makes_room(95, use_another_server); }
+// The terminal can be on the other account already when it unloads the indicator
+CASE(a_session_is_saved_with_the_account_it_was_started_for) { saved_session_of_another_account_makes_room(90, use_another_login); }
+static void forget_the_account()   // as an SDK up to 1.6.1 saved a session
+{
+    std::string &line = terminal.files.begin()->second;
+    line.erase(line.find("|5551234|account"));
+}
+CASE(a_saved_session_that_names_no_account_makes_room_for_a_new_one) { saved_session_of_another_account_makes_room(95, forget_the_account); }
+CASE(a_saved_session_goes_on_whatever_the_servers_name_is)
+{
+    terminal.texts[ACCOUNT_SERVER] = "Сервер|実 1";   // the file has a | between two values
+    a_restart_resumes_the_saved_session();
 }
 static void computer_clock_is_off_by(long seconds)   // and its time zone is right
 {

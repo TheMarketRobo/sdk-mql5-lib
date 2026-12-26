@@ -29,6 +29,7 @@ private:
     bool m_is_active;
     datetime m_session_started_at;    // server time the session began here; 0 = not yet
     uint m_session_started_tick;      // GetTickCount() then: the start before a first quote
+    string m_account;                 // the trading account it is for, as account_now() names one
     CTMKR_Context* m_context;
 
     // Why the last start_session() did not start a session (see ENUM_TMKR_START_REFUSAL)
@@ -72,6 +73,8 @@ public:
     long get_magic_number() const;
     datetime get_session_started_at() const;
     void settle_start_time();
+    string get_account() const;
+    string account_now() const;
 
     // Typed start refusal — valid after start_session() returns
     ENUM_TMKR_START_REFUSAL get_start_refusal() const;
@@ -95,6 +98,7 @@ CTMKR_SessionManager::CTMKR_SessionManager(string api_key, string robot_version_
     m_is_active = false;
     m_session_started_at = 0;
     m_session_started_tick = 0;
+    m_account = "";
     m_context = context;
     m_start_refusal = TMKR_START_NOT_ATTEMPTED;
     m_start_refusal_code = "";
@@ -170,6 +174,16 @@ void CTMKR_SessionManager::settle_start_time()
     datetime tmkr_now = TimeCurrent();
     if(tmkr_now <= 0) return;   // still no quote: try again on the next timer
     m_session_started_at = tmkr_now - TMR_SecondsSince(m_session_started_tick);
+}
+
+//+------------------------------------------------------------------+
+//| The trading account the session is for, and the one the terminal  |
+//| is on now: "login|server". Two servers can use the same number.   |
+//+------------------------------------------------------------------+
+string CTMKR_SessionManager::get_account() const { return m_account; }
+string CTMKR_SessionManager::account_now() const
+{
+    return IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) + "|" + AccountInfoString(ACCOUNT_SERVER);
 }
 
 //+------------------------------------------------------------------+
@@ -335,6 +349,7 @@ bool CTMKR_SessionManager::resume_session(ulong session_id)
     // trades, so the one stat this affects is the duration, which runs from the resume.
     m_session_started_at = TimeCurrent();
     m_session_started_tick = GetTickCount();
+    m_account = account_now();   // the caller has compared it
     m_context.heartbeat_manager.set_session_id(session_id);
     m_context.heartbeat_manager.request_immediate_heartbeat();
     if(SDKShouldLogInfo()) Print("SDK Info: Resumed existing session. Session ID: ", m_session_id);
@@ -410,6 +425,7 @@ bool CTMKR_SessionManager::start_session()
 
     // Indicators pass 0 for magic_number in static_fields; robots pass the real value
     long magic_for_static = is_indicator ? 0 : m_magic_number;
+    m_account = account_now();   // which the static fields name
     payload.Add("static_fields", m_context.data_collector.get_static_fields(magic_for_static));
     
     // Robots collect and send session symbols; indicators skip this entirely

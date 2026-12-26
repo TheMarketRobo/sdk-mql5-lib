@@ -258,7 +258,7 @@ void CTMKR_Context::save_session_state()
         return;
 
     string fname = get_state_filename();
-    int handle = FileOpen(fname, FILE_WRITE | FILE_TXT | FILE_ANSI);
+    int handle = FileOpen(fname, FILE_WRITE | FILE_TXT | FILE_ANSI, '\t', CP_UTF8);   // a server's name can have any letter
     if(handle == INVALID_HANDLE)
     {
         if(SDKShouldLogWarning()) Print("SDK Warning: Could not save session state (FileOpen failed).");
@@ -271,12 +271,13 @@ void CTMKR_Context::save_session_state()
     ulong  sid = session_manager.get_session_id();
     string api_key = session_manager.get_api_key();
 
-    // Format: session_id|expires_in|expiration_ts|api_key|jwt (jwt last because it contains no '|')
+    // Format: session_id|expires_in|expiration_ts|api_key|jwt|login|server (last, because its name may hold a '|')
     string tmkr_line = IntegerToString(sid) + "|"
                 + IntegerToString(expires_in) + "|"
                 + IntegerToString(exp_ts) + "|"
                 + api_key + "|"
-                + jwt;
+                + jwt + "|"
+                + session_manager.get_account();
     FileWriteString(handle, tmkr_line);
     FileClose(handle);
 
@@ -295,7 +296,7 @@ bool CTMKR_Context::try_restore_session()
     if(!FileIsExist(fname))
         return false;
 
-    int handle = FileOpen(fname, FILE_READ | FILE_TXT | FILE_ANSI);
+    int handle = FileOpen(fname, FILE_READ | FILE_TXT | FILE_ANSI, '\t', CP_UTF8);
     if(handle == INVALID_HANDLE)
     {
         if(SDKShouldLogInfo()) Print("SDK Info: Session state file exists but could not be opened.");
@@ -310,7 +311,7 @@ bool CTMKR_Context::try_restore_session()
         return false;
     m_saved_line = tmkr_line;
 
-    // Parse: session_id|expires_in|expiration_ts|api_key|jwt
+    // Parse: session_id|expires_in|expiration_ts|api_key|jwt|login|server
     string parts[];
     int count = StringSplit(tmkr_line, '|', parts);
     if(count < 5)
@@ -324,6 +325,7 @@ bool CTMKR_Context::try_restore_session()
     long   saved_exp_ts  = (long)StringToInteger(parts[2]);
     string saved_api_key = parts[3];
     string saved_jwt     = parts[4];
+    string saved_account = StringSubstr(tmkr_line, StringLen(parts[0] + parts[1] + parts[2] + parts[3] + parts[4]) + 5);
 
     // The old copy of this indicator has saved it only now, and this copy has started one of its own
     if(session_manager.is_session_active() && saved_sid != session_manager.get_session_id())
@@ -337,6 +339,14 @@ bool CTMKR_Context::try_restore_session()
     {
         if(SDKShouldLogInfo()) Print("SDK Info: Saved session API key mismatch — starting fresh session.");
         session_manager.end_saved_session(saved_jwt, saved_exp_ts, "Loaded again with another API key");
+        return false;
+    }
+
+    // A session is of one trading account
+    if(saved_account != session_manager.account_now())
+    {
+        if(SDKShouldLogInfo()) Print("SDK Info: Saved session is of another trading account — starting fresh session.");
+        session_manager.end_saved_session(saved_jwt, saved_exp_ts, "Loaded again on another trading account");
         return false;
     }
 
