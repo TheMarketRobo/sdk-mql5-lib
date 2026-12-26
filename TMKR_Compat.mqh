@@ -21,7 +21,9 @@
  * Scope: only the vendor-facing names documented in QUICK_START /
  * API_REFERENCE and used by the sample EA/indicator. SDK-internal names
  * (manager classes, event structs, TMKR_ERR_* codes) are NOT aliased —
- * they were never part of the vendor contract.
+ * they were never part of the vendor contract. Nor is the old name of
+ * the SDK's switch: removing an alias would change nothing. A program
+ * without the SDK defines TMR_SDK_DISABLED (Core/CSDKConstants.mqh).
  *
  * Notes:
  *  - These are plain token aliases; a vendor file that declares its OWN
@@ -84,6 +86,35 @@
 #define SDKRemoveIndicatorFromChart TMKRRemoveIndicatorFromChart
 #define SDKUserError                TMKRUserError
 #define SDKUserErrorWithDetails     TMKRUserErrorWithDetails
+
+// ── Constants, events and enums, by the names API_REFERENCE had for them up to v1.6.1 ──
+#define SDK_API_BASE_URL                            TMKR_API_BASE_URL
+#define SDK_UUID_LENGTH                             TMKR_UUID_LENGTH
+#define SDK_DEFAULT_TOKEN_REFRESH_THRESHOLD         TMKR_DEFAULT_TOKEN_REFRESH_THRESHOLD
+#define SDK_DEFAULT_HEARTBEAT_INTERVAL              TMKR_DEFAULT_HEARTBEAT_INTERVAL
+#define SDK_MAX_HEARTBEAT_INTERVAL                  TMKR_MAX_HEARTBEAT_INTERVAL
+#define SDK_DEFAULT_MAX_HEARTBEAT_FAILURE_INTERVALS TMKR_DEFAULT_MAX_HEARTBEAT_FAILURE_INTERVALS
+#define SDK_ERROR_INVALID_VALUE                     TMKR_ERROR_INVALID_VALUE
+#define SDK_ERROR_OUT_OF_RANGE                      TMKR_ERROR_OUT_OF_RANGE
+#define SDK_ERROR_FIELD_NOT_FOUND                   TMKR_ERROR_FIELD_NOT_FOUND
+#define SDK_ERROR_READ_ONLY_FIELD                   TMKR_ERROR_READ_ONLY_FIELD
+#define SDK_ERROR_SYMBOL_NOT_FOUND                  TMKR_ERROR_SYMBOL_NOT_FOUND
+#define SDK_ERROR_SYMBOL_UNAVAILABLE                TMKR_ERROR_SYMBOL_UNAVAILABLE
+#define SDK_ERROR_TRADING_DISABLED                  TMKR_ERROR_TRADING_DISABLED
+#define SDK_STATUS_ALL_ACCEPTED                     TMKR_STATUS_ALL_ACCEPTED
+#define SDK_STATUS_ALL_REJECTED                     TMKR_STATUS_ALL_REJECTED
+#define SDK_STATUS_PARTIALLY_ACCEPTED               TMKR_STATUS_PARTIALLY_ACCEPTED
+#define SDK_PRODUCT_TYPE_ROBOT                      TMKR_PRODUCT_TYPE_ROBOT
+#define SDK_PRODUCT_TYPE_INDICATOR                  TMKR_PRODUCT_TYPE_INDICATOR
+#define SDK_EVENT_CONFIG_CHANGED                    TMKR_EVENT_CONFIG_CHANGED
+#define SDK_EVENT_SYMBOL_CHANGED                    TMKR_EVENT_SYMBOL_CHANGED
+#define SDK_EVENT_TERMINATION_START                 TMKR_EVENT_TERMINATION_START
+#define SDK_EVENT_TERMINATION_END                   TMKR_EVENT_TERMINATION_END
+#define SDK_EVENT_TERMINATION_REQUESTED             TMKR_EVENT_TERMINATION_REQUESTED
+#define SDK_EVENT_TOKEN_REFRESH                     TMKR_EVENT_TOKEN_REFRESH
+#define ENUM_SDK_SESSION_STATE                      ENUM_TMKR_SESSION_STATE
+#define ENUM_SDK_HEARTBEAT_STATE                    ENUM_TMKR_HEARTBEAT_STATE
+#define ENUM_SDK_PRODUCT_TYPE                       ENUM_TMKR_PRODUCT_TYPE
 
 // ── Event functions, by their names up to v1.6.1 ────────────────────
 #define Fire_Config_Change_Event         TMKRFireConfigChangeEvent
