@@ -141,19 +141,19 @@ bool CTMKR_DataCollectorService::wait_for_account_data(int timeout_seconds)
 {
     if(SDKShouldLogInfo()) Print("SDK Info: Waiting for account data to be available...");
     
-    datetime start_time = TimeLocal();
+    uint tmkr_began = GetTickCount();
     int wait_count = 0;
     
     while(!is_account_data_available())
     {
-        if(TimeLocal() - start_time >= timeout_seconds)
+        if((int)((GetTickCount() - tmkr_began) / 1000) >= timeout_seconds)
         {
             if(SDKShouldLogWarning()) Print("SDK Warning: Timeout waiting for account data after ", timeout_seconds, " seconds");
             return false;
         }
         
         // Note: Sleep() is a no-op in custom indicator context (both MQL4/MQL5).
-        // In that case this becomes a busy-wait, but TimeLocal() timeout ensures termination.
+        // In that case this becomes a busy-wait. The tick counter ends it, whatever the clock is set to.
         Sleep(100);
         wait_count++;
         
@@ -358,8 +358,8 @@ CTMKR_JAVal* CTMKR_DataCollectorService::get_dynamic_data()
     double current_margin_level = AccountInfoDouble(ACCOUNT_MARGIN_LEVEL);
 
     // Debug: Log the raw values being read
-    static datetime last_debug_log = 0;
-    if(TimeLocal() - last_debug_log >= 60) // Log every 60 seconds
+    static uint last_debug_log = 0;
+    if(TMR_SecondsSince(last_debug_log) >= 60) // Log every 60 seconds
     {
         if(SDKShouldLogDebug()) Print("SDK Debug: Dynamic data - Connected: ", data_available,
               ", Balance: ", current_balance,
@@ -367,7 +367,7 @@ CTMKR_JAVal* CTMKR_DataCollectorService::get_dynamic_data()
               ", Margin: ", current_margin,
               ", MarginFree: ", current_margin_free,
               ", MarginLevel: ", current_margin_level);
-        last_debug_log = TimeLocal();
+        last_debug_log = GetTickCount();
     }
     
     // If not connected and values are 0, try to wait or warn

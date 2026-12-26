@@ -104,6 +104,19 @@ string TMR_MQLInfoString(int property_id) { return MQLInfoString((ENUM_MQL_INFO_
 int TMR_MQLInfoInteger(int property_id)   { return (int)MQLInfoInteger((ENUM_MQL_INFO_INTEGER)property_id); }
 
 //+------------------------------------------------------------------+
+//| Time that has passed                                              |
+//|                                                                    |
+//| The seconds since GetTickCount() was tmkr_tick, on MQL4 and MQL5.  |
+//| Measure an interval with it, never with a clock: summer time and   |
+//| people set TimeLocal(), and TimeCurrent() stops with the quotes.   |
+//| The counter starts again at 0 when the computer has been on for    |
+//| 49.7 days, and the difference of two uint values holds all the     |
+//| same. To the nearest second: a timer can fire some milliseconds    |
+//| early.                                                             |
+//+------------------------------------------------------------------+
+uint TMR_SecondsSince(uint tmkr_tick) { return (GetTickCount() - tmkr_tick + 500) / 1000; }
+
+//+------------------------------------------------------------------+
 //| OrderCalcMargin                                                   |
 //|                                                                    |
 //| MQL5's OrderCalcMargin() calculates required margin for a trade.  |

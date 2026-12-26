@@ -722,6 +722,57 @@ CASE(the_tick_counter_starts_again_while_a_start_waits)
     counter_starts_again_after(150);
     refused_start_is_waited_out();
 }
+CASE(heartbeat_continues_when_local_clock_moves_back_one_hour)
+{
+    attach_robot();
+    run(90);
+    terminal.zone -= 3600;   // summer time ends
+    terminal.local_time -= 3600;
+    run(300);
+    expect_eq(times("/robot/heartbeat"), "1,61,121,181,241,301,361", "the heartbeats go on, one interval apart");
+    expect_eq(codes("/robot/heartbeat"), "200,200,200,200,200,200,200", "and the server takes them all");
+}
+CASE(a_computer_just_started_sends_the_first_heartbeat_at_once)
+{
+    terminal.ticks = 5000;   // five seconds ago
+    attach_robot();
+    run(90);
+    expect_eq(times("/robot/heartbeat"), "1,61", "the first heartbeat follows the start, the next one an interval later");
+}
+CASE(a_timer_that_fires_a_little_early_keeps_the_pace)
+{
+    attach_robot();
+    run(30);
+    terminal.ticks -= 5; terminal.timer_at -= 5;   // the calls after this one come 5 ms before the full second
+    run(120);
+    expect_eq(times("/robot/heartbeat"), "1,61,121", "no heartbeat is a second late");
+}
+CASE(a_start_without_an_account_waits_ten_seconds_whatever_the_clock_does)
+{
+    terminal.login = 0;   // the terminal has not logged in yet
+    terminal.meanwhile = [set = false]() mutable
+    { if(!set && terminal.utc == START + 5) { set = true; terminal.local_time -= 3600; } };
+    attach_robot();
+    expect_eq(times("/robot/start"), "10", "the start goes out after ten seconds");
+}
+CASE(the_debug_log_keeps_its_pace_when_the_clock_moves_back)
+{
+    TMKRSetLogLevel(TMKR_LOG_ALL);
+    const auto lines = [](const char *text)   // of the next 90 seconds
+    {
+        terminal.journal.clear();
+        run(90);
+        return std::to_string(std::count_if(terminal.journal.begin(), terminal.journal.end(),
+                                            [&](const std::string &line) { return line.find(text) != std::string::npos; }));
+    };
+    attach_robot();
+    run(90);
+    const std::string waits = lines("Waiting for heartbeat interval"), reads = lines("Dynamic data - Connected");
+    terminal.local_time -= 3600;
+    expect_eq(lines("Waiting for heartbeat interval"), waits, "as many lines about the wait as before");
+    expect_eq(lines("Dynamic data - Connected"), reads, "and about the account");
+    expect(waits != "0" && reads != "0", "there are some");
+}
 
 int main(int n, char **names)
 {

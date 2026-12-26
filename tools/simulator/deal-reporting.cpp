@@ -375,27 +375,30 @@ static void only_the_robots_own()
 static void before_the_first_quote()
 {
     for(long clock : {0L, 1L})          // the server's time while the terminal has had no quote
-    {
-        begin("a session older than the first quote", on());
-        const long start = terminal.server_time + 7200;   // on the server's clock, two hours ahead of the computer's
-        terminal.server_time = start - 5;
-        close_trade(1);
-        open_trade(2);
-        terminal.server_time = clock;
-        Robot robot;
-        robot.on_init("key"_s, MAGIC);
-        terminal.local_time += 1;
-        robot.on_timer();
-        expect_eq(fields(), PLAIN, "no time yet, so nothing is said about trades");
-        terminal.server_time = start + 30;
-        close_trade(3);
-        terminal.server_time = start + 1;
-        beat(robot);
-        expect_eq(sent() + " " + sent("positions"), "3 2", "then the deals since the start");
-        terminal.local_time += 86400;   // the market closes: the computer's clock goes on, the server's does not
-        robot.on_timer();
-        expect_eq(sent(), "3", "and never an older one");
-    }
+        for(long set : {0L, -3600L, 3600L})   // and by how much the computer's clock is set before it has one
+        {
+            begin("a session older than the first quote, the clock set by " + std::to_string(set), on());
+            const long start = terminal.server_time + 7200;   // on the server's clock, two hours ahead of the computer's
+            terminal.server_time = start - 5;
+            close_trade(1);
+            open_trade(2);
+            terminal.server_time = clock;
+            Robot robot;
+            robot.on_init("key"_s, MAGIC);
+            terminal.local_time += 1; terminal.ticks += 1000;
+            robot.on_timer();
+            expect_eq(fields(), PLAIN, "no time yet, so nothing is said about trades");
+            terminal.local_time += set;
+            terminal.server_time = start + 30;
+            close_trade(3);
+            terminal.server_time = start + 1;
+            beat(robot);
+            expect_eq(sent() + " " + sent("positions"), "3 2", "then the deals since the start");
+            terminal.local_time += 86400; terminal.ticks += 86400000;   // the market closes: only the server's clock stops
+            robot.on_timer();
+            expect_eq(sent(), "3", "and never an older one");
+            expect(terminal.requests.size() == 4, "in a heartbeat of its own");
+        }
 }
 static void every_deal_until_it_is_stored()
 {

@@ -28,7 +28,7 @@ private:
     long m_magic_number;
     bool m_is_active;
     datetime m_session_started_at;    // server time the session began here; 0 = not yet
-    datetime m_session_started_local; // this computer's time then: the start before a first quote
+    uint m_session_started_tick;      // GetTickCount() then: the start before a first quote
     CTMKR_Context* m_context;
 
     // Why the last start_session() did not start a session (see ENUM_TMKR_START_REFUSAL)
@@ -92,7 +92,7 @@ CTMKR_SessionManager::CTMKR_SessionManager(string api_key, string robot_version_
     m_session_id = 0;
     m_is_active = false;
     m_session_started_at = 0;
-    m_session_started_local = 0;
+    m_session_started_tick = 0;
     m_context = context;
     m_start_refusal = TMKR_START_NOT_ATTEMPTED;
     m_start_refusal_code = "";
@@ -158,18 +158,16 @@ datetime CTMKR_SessionManager::get_session_started_at() const
 //+------------------------------------------------------------------+
 //| Work out the server time a session began before the terminal had  |
 //| its first quote (TimeCurrent() was still 0): at the first quote,  |
-//| that time less what this computer's clock says has passed since. |
+//| that time less what the tick counter says has passed since.      |
 //| final_stats counts the session's trades from it, and from 0 it    |
 //| counted none (sdk-mql5-lib #39).                                  |
 //+------------------------------------------------------------------+
 void CTMKR_SessionManager::settle_start_time()
 {
-    if(m_session_started_at > 0 || m_session_started_local <= 0) return;
+    if(m_session_started_at > 0 || !m_is_active) return;
     datetime tmkr_now = TimeCurrent();
     if(tmkr_now <= 0) return;   // still no quote: try again on the next timer
-    datetime tmkr_started = tmkr_now - (TimeLocal() - m_session_started_local);
-    if(tmkr_started > tmkr_now) tmkr_started = tmkr_now;   // the local clock went back
-    m_session_started_at = tmkr_started;
+    m_session_started_at = tmkr_now - TMR_SecondsSince(m_session_started_tick);
 }
 
 //+------------------------------------------------------------------+
@@ -334,7 +332,7 @@ bool CTMKR_SessionManager::resume_session(ulong session_id)
     // Only an indicator resumes, after a non-destructive reinit. Its final stats count no
     // trades, so the one stat this affects is the duration, which runs from the resume.
     m_session_started_at = TimeCurrent();
-    m_session_started_local = TimeLocal();
+    m_session_started_tick = GetTickCount();
     m_context.heartbeat_manager.set_session_id(session_id);
     m_context.heartbeat_manager.request_immediate_heartbeat();
     if(SDKShouldLogInfo()) Print("SDK Info: Resumed existing session. Session ID: ", m_session_id);
@@ -473,9 +471,9 @@ bool CTMKR_SessionManager::start_session()
 
     // The session's trades are counted from here when it ends (final_stats, server time).
     // Before the terminal's first quote TimeCurrent() is 0: settle_start_time() works the
-    // start out at that quote from this computer's clock (sdk-mql5-lib #39).
+    // start out at that quote from the tick counter (sdk-mql5-lib #39).
     m_session_started_at = TimeCurrent();
-    m_session_started_local = TimeLocal();
+    m_session_started_tick = GetTickCount();
 
     // Server returns session_id as string, need to parse it
     CTMKR_JAVal* session_id_node = body["session_id"];

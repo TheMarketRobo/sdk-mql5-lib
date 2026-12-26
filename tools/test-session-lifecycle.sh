@@ -21,7 +21,8 @@
 #   - an indicator the terminal loads again goes on in the session it had;
 #   - a connection that comes back within the documented time finds the session going on, and one that
 #     does not ends the robot, which is not told that the server asked for it;
-#   - a change to summer time changes nothing, and neither does a tick counter that starts again at 0.
+#   - a change to summer time changes nothing, in either direction, and neither does a tick counter that
+#     starts again at 0.
 #
 # How to add a case is written at the top of that file. Like tools/test-deal-reporting.sh, this is not a
 # compile proof: MetaEditor is the only MQL compiler.

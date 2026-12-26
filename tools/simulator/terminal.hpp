@@ -291,7 +291,9 @@ struct Terminal
         part = (part + ms) % 1000;
         ticks += (ulong)ms;
         server_time += seconds; local_time += seconds; utc += seconds;
+        if(meanwhile) meanwhile();
     }
+    std::function<void()> meanwhile;    // what else happens as time passes, also while one of the program's calls runs
 
     //--- The program, and what it does
     bool indicator = false;             // else a robot

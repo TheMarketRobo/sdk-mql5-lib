@@ -439,13 +439,11 @@ void CTMKR_Context::on_timer()
     if(!heartbeat_manager.is_time_to_send())
     {
         // Only log occasionally to avoid spam (every 30 seconds)
-        // Use TimeLocal() instead of TimeCurrent() because TimeCurrent() doesn't
-        // advance when the market is closed (weekends/holidays)
-        static datetime last_waiting_log = 0;
-        if(TimeLocal() - last_waiting_log >= 30)
+        static uint last_waiting_log = 0;
+        if(TMR_SecondsSince(last_waiting_log) >= 30)
         {
             if(SDKShouldLogDebug()) Print("SDK Debug: Waiting for heartbeat interval...");
-            last_waiting_log = TimeLocal();
+            last_waiting_log = GetTickCount();
         }
         return;
     }
