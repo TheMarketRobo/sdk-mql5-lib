@@ -81,9 +81,9 @@ Custom Indicators cannot use the built-in `WebRequest()` function (error 4014 on
 
 ### Indicator Setup Requirement
 
-To use the SDK in an indicator, the end user must enable **"Allow DLL imports"** in MetaTrader 4/5:
-1. Right-click the indicator on the chart → **Properties** → **Common** tab
-2. Check **"Allow DLL imports"**
+To use the SDK in an indicator, the end user must check **"Allow DLL imports"** in the window that opens when the indicator is added to a chart:
+- MetaTrader 5: at the top of the **Dependencies** tab
+- MetaTrader 4: on the **Common** tab
 
 Without it the indicator cannot connect. MetaTrader 5 does not start it: the Experts log has the terminal's own line, `<program name> DLL loading is not allowed`, and nothing is drawn. On MetaTrader 4 the SDK tells the customer which setting to change (`TMKR-3010`) and takes the indicator off the chart.
 

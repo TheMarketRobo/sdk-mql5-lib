@@ -106,7 +106,7 @@ Must be satisfied before distributing the indicator to customers.
 Indicators use Windows DLLs for HTTP; EAs do not.
 
 - [ ] **Allow DLL imports**
-  Documented or communicated to the user: for the indicator to connect, **”Allow DLL imports”** must be checked in MetaTrader 4 or MetaTrader 5 (indicator **Properties → Common** tab).
+  Documented or communicated to the user: for the indicator to connect, **”Allow DLL imports”** must be checked in the window that opens when it is added to a chart (MetaTrader 5: **Dependencies** tab; MetaTrader 4: **Common** tab).
   Verified what the customer sees when it is unchecked ([5.3](#53--dll-imports-disabled-indicator-only)).
 
 - [ ] **DLLs used**
@@ -162,7 +162,7 @@ Test each scenario with the indicator attached and **Allow DLL imports** enabled
 ### 5.3 — DLL imports disabled (indicator only)
 
 - [ ] **DLL imports unchecked**  
-  Attach indicator with valid test API key but **uncheck “Allow DLL imports”** in indicator Properties → Common.  
+  Attach indicator with valid test API key but **uncheck “Allow DLL imports”** in the window that opens.  
   **Expected on MetaTrader 5:** The terminal does not start the indicator. The Experts tab has the terminal's own line, `<program name> DLL loading is not allowed`, and nothing is drawn.  
   **Expected on MetaTrader 4:** The alert says that the indicator cannot connect while “Allow DLL imports” is off (`TMKR-3010`), and the indicator leaves the chart.  
   Re-checking “Allow DLL imports” and re-attaching allows session to start.

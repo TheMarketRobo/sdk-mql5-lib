@@ -38,7 +38,7 @@ Before writing any code:
    - **Indicator constructor:** `CTheMarketRobo_Base(indicator_version_uuid)` — one argument only; no second config parameter.
    - **Init:** `on_init(api_key)` — no magic number.
    - **Lifecycle:** SDK sets a 1-second timer; you must implement `OnTimer` and forward to the SDK. Do **not** call `EventSetTimer()` or `EventKillTimer()` yourself.
-   - **DLL (indicators only):** HTTP is done via `kernel32.dll` and `wininet.dll`. End users must enable **“Allow DLL imports”** in the indicator’s Properties → Common. Document or mention this if you add user-facing text.
+   - **DLL (indicators only):** HTTP is done via `kernel32.dll` and `wininet.dll`. End users must enable **“Allow DLL imports”** in the window that opens when they add the indicator to a chart (MetaTrader 5: Dependencies tab; MetaTrader 4: Common tab). Document or mention this if you add user-facing text.
    - **Programmer obligations:** No vendor/third-party redirects; product identified only as **The Market Robo** with URL **https://www.themarketrobo.com/**. No time- or condition-based third-party promotion. Final product log level must be **`SDK_LOG_ERROR`** (set before `on_init()`).
 
 ---
@@ -89,7 +89,7 @@ Apply the following to the **provided indicator** file(s):
 
 - **Log level:** For the build intended for customers, set SDK log level to **`SDK_LOG_ERROR`** before `on_init()` (programmer obligation).
 - **Identification:** Do not add vendor or third-party names/links; product is **The Market Robo** — **https://www.themarketrobo.com/**.
-- **DLL:** If you add any user-facing instructions, note that “Allow DLL imports” must be enabled for the indicator (Properties → Common).
+- **DLL:** If you add any user-facing instructions, note that “Allow DLL imports” must be checked in the window that opens when the indicator is added to a chart (MetaTrader 5: Dependencies tab; MetaTrader 4: Common tab).
 - **SDK source:** Do not modify files under `Include/themarketrobo` (no changes to `CSDKConstants.mqh`, URLs, or SDK logic).
 
 ---

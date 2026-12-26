@@ -109,8 +109,9 @@ written (no version-shaped string literal in `Services/`; the WinINet user agent
 `MAGIC_NUMBER_IN_USE` start warning as a user error, the default log level is
 `TMKR_LOG_ERROR`, and every macro, function, variable and type of the headers has a name of the
 SDK's own (`TMKR…`, `TMR_…`, `SDK…`): the headers are included as text, so a general name could
-meet one of the product's. The wrapper's required `sdk-version-consistency` job checks the literal rule
-again from its side of the gitlink. And so is `deal-reporting`, `tools/test-deal-reporting.sh`
+meet one of the product's. Four functions keep a general name, each with its reason in the test: a
+test of the backend's repository reads them by name. The wrapper's required
+`sdk-version-consistency` job checks the literal rule again from its side of the gitlink. And so is `deal-reporting`, `tools/test-deal-reporting.sh`
 (v1.6.0), which **runs** the SDK: `tools/simulator/mql2cpp.py` translates the headers
 into C++, `terminal.hpp` stands in for the terminal, and `deal-reporting.cpp` drives a robot against a
 test server in both dialects. It holds that a heartbeat without the server's switch is v1.5.0's, byte

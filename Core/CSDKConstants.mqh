@@ -45,6 +45,60 @@
 //+------------------------------------------------------------------+
 //| SDK Version                                                       |
 //+------------------------------------------------------------------+
+// v1.7.0 (2026-12-26) — a product stays through a short loss of the
+//   connection, and says why when it leaves. A compiled program keeps the SDK
+//   it was built with, so compile your product again to get this. Your own
+//   code needs no change.
+//   The connection:
+//   - A heartbeat that fails is sent again one interval later, and the product
+//     trades or draws on. It leaves the chart when no heartbeat has succeeded
+//     for three intervals: 3 minutes with the usual 60 seconds, or as many as
+//     set_max_heartbeat_failure_intervals() says. The alert and the journal
+//     then say that the connection was lost.
+//   - A token refresh that gets no answer, or meets a fault of the server, is
+//     asked again every 30 seconds, until 5 minutes after the token's end. When
+//     the server refuses it, the product leaves at once, and the journal has
+//     the server's reason.
+//   - When all sessions of a licence are in use, a product that starts waits up
+//     to 7 minutes for a free one and says so: a robot inside on_init(), an
+//     indicator while it draws.
+//   - on_termination_requested() is called only when the platform asks the
+//     product to stop, and terminate("<text>") always takes the product off the
+//     chart, with your text in the alert and in the journal.
+//   - Two products on one chart do not react to each other's end. A product
+//     that cannot use the settings from the server ends its session at once.
+//   Clocks:
+//   - Heartbeats, token refreshes and waits are counted with the terminal's
+//     tick counter. Summer time, a wrong time zone or a clock that somebody
+//     sets does not change them. A clock that is more than a minute off is
+//     named in the journal, once.
+//   - An indicator goes on in its session after a change of timeframe or
+//     symbol, in every time zone. One that is loaded again and cannot go on
+//     ends its old session first, so it holds one place of the licence, not
+//     two.
+//   Accounts, names and answers:
+//   - An indicator's session belongs to one trading account. After a login to
+//     another account the session ends, and one for the new account starts.
+//   - The names of the account, of its server and of a symbol arrive whole in
+//     any language.
+//   - The answer to a config change has values with their types: a number is a
+//     number, a switch is true or false. A robot that takes no config changes
+//     refuses each one, and the customer reads why.
+//   The headers and the documents:
+//   - Every macro, and every function but four, has a name of the SDK's own,
+//     so it cannot meet one of yours. The Fire_*_Event() functions are
+//     TMKRFire*Event(), and the names of before still work;
+//     IsNonDestructiveDeinit() is TMKRIsNonDestructiveDeinit(). The four are
+//     GetUserFriendlyErrorMessage(), GetUserFriendlyHTTPMessage(),
+//     GetCodeForMqlError() and GetCodeForHTTPStatus().
+//   - The SDK_ names of constants, events and enums that the documents used
+//     compile now (TMKR_Compat.mqh).
+//   - On MetaTrader 4 an indicator without "Allow DLL imports" names that
+//     setting (TMKR-3010), and MetaTrader 5 does not start one. Any other
+//     request of an indicator that fails is TMKR-3011.
+//   - The documents say what the headers do, and tools/test-docs.sh compares
+//     them. The switch for a build without the SDK is TMR_SDK_DISABLED.
+//   Additive on the wire: MIN_REQUIRED_SDK_VERSION unchanged.
 // v1.6.1 (2026-12-24) — the licence texts say what the counsel review of
 //   24 December asked for. Comments and documents only: no code line changed
 //   but this define.
@@ -313,7 +367,7 @@
 //   Required minimum version for products that must run in MT4/MT5
 //   Strategy Tester. Older SDKs don't have TMR_IsInTester() or the
 //   init_common tester gate.
-#define TMKR_SDK_VERSION "1.6.1"
+#define TMKR_SDK_VERSION "1.7.0"
 #define TMKR_UUID_LENGTH 36  // Standard UUID format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
 //+------------------------------------------------------------------+

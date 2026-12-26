@@ -548,10 +548,10 @@ transport an EA cannot use.
 
 ### Indicator Setup Requirement
 
-End users must enable **"Allow DLL imports"** in MetaTrader 4 or MetaTrader 5 for any indicator that uses the SDK:
+End users must check **"Allow DLL imports"** for any indicator that uses the SDK, in the window that opens when they add it to a chart:
 
-1. When attaching the indicator, in the **Common** tab, check **"Allow DLL imports"**
-2. Or: Right-click an already-running indicator → **Properties** → **Common** tab → check **"Allow DLL imports"**
+- MetaTrader 5: at the top of the **Dependencies** tab
+- MetaTrader 4: on the **Common** tab
 
 Without it the indicator cannot connect. MetaTrader 5 does not start it: the Experts log has the terminal's own line, `<program name> DLL loading is not allowed`, and nothing is drawn. On MetaTrader 4 the SDK tells the customer which setting to change (`TMKR-3010`) and takes the indicator off the chart. A request that fails while DLL imports are on is logged as `TMKR-3011`.
 
