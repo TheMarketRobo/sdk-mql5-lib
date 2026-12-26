@@ -35,7 +35,7 @@ typedef int color;
 {
     std::fflush(stdout);
     std::fprintf(stderr, "the program stopped: %s\n", why.c_str());
-    std::exit(3);
+    std::_Exit(3);   // at once: what is left of the program is not taken down
 }
 
 //--- string -------------------------------------------------------------------------------------
@@ -67,6 +67,9 @@ inline std::string utf8(const std::u16string &u)
     }
     return s;
 }
+// The computer's own code page (CP_ACP) has one byte for a letter, and here the English ones only: another is lost.
+template <class Text> std::string in_own_page(const Text &letters)
+{ std::string s; for(auto c : letters) s += c & ~0x7F ? '?' : (char)c; return s; }
 class string   // its bytes are UTF-8; its length and its indexes count UTF-16 characters, as MetaTrader's do
 {
 public:
@@ -110,11 +113,15 @@ template <> class MqlArray<bool>;   // std::vector<bool> has no references; the 
 template <class T> int ArraySize(const MqlArray<T> &a) { return (int)a.v.size(); }
 template <class T> int ArrayResize(MqlArray<T> &a, long n, long = 0) { a.v.resize((size_t)n); return (int)n; }
 template <class T> bool ArraySort(MqlArray<T> &a) { std::sort(a.v.begin(), a.v.end()); return true; }
+#ifdef __MQL4__
+enum { WHOLE_ARRAY = 0 };
+#else
 enum { WHOLE_ARRAY = -1 };
+#endif
 template <class A, class B> int ArrayCopy(MqlArray<A> &to, const MqlArray<B> &from, int start = 0, int at = 0, int n = WHOLE_ARRAY)
 {
     long count = std::max(0L, (long)from.v.size() - at);
-    if(n >= 0) count = std::min(count, (long)n);
+    if(n > WHOLE_ARRAY) count = std::min(count, (long)n);
     if(to.sized) count = std::max(0L, std::min(count, (long)to.v.size() - start));   // what does not fit is left out
     else if((long)to.v.size() < start + count) to.v.resize((size_t)(start + count));
     std::copy_n(from.v.begin() + at, count, to.v.begin() + start);
@@ -363,31 +370,30 @@ inline int StringSplit(const string &s, ushort sep, MqlArray<string> &out)
     return (int)out.v.size();
 }
 inline string ShortToString(ushort c) { return string(utf8(std::u16string(1, (char16_t)c))); }
-// `n` counts the elements of the array: bytes, or UTF-16 characters. The text's closing 0 is one of them.
-template <class C> int StringToCharArray(const string &s, MqlArray<C> &a, int start = 0, int n = WHOLE_ARRAY, uint = 0)
+// `n` counts the elements of the array: bytes, or UTF-16 characters. The text's closing 0 is one of them; -1 is all.
+template <class C, class Text> int text_to_array(const Text &text, MqlArray<C> &a, int start, int n)
 {
-    const std::string bytes = s.ascii ? s.s : utf8(utf16(s.s));
+    if(n == 0) mql_stop("the reference does not say how much of a text a count of 0 is (WHOLE_ARRAY is 0 in MQL4)");
     MqlArray<C> all;
-    all.v.assign(bytes.begin(), bytes.end());
+    all.v.assign(text.begin(), text.end());
     all.v.push_back(0);
     return ArrayCopy(a, all, start, 0, n);
 }
-inline int StringToShortArray(const string &s, MqlArray<ushort> &a, int start = 0, int n = WHOLE_ARRAY)
-{
-    const std::u16string units = utf16(s.s);
-    MqlArray<ushort> all;
-    all.v.assign(units.begin(), units.end());
-    all.v.push_back(0);
-    return ArrayCopy(a, all, start, 0, n);
-}
+template <class C> int StringToCharArray(const string &s, MqlArray<C> &a, int start = 0, int n = -1, uint page = CP_ACP)
+{ return text_to_array(s.ascii ? s.s : page == CP_UTF8 ? utf8(utf16(s.s)) : in_own_page(utf16(s.s)), a, start, n); }
+inline int StringToShortArray(const string &s, MqlArray<ushort> &a, int start = 0, int n = -1)
+{ return text_to_array(utf16(s.s), a, start, n); }
 template <class C> size_t text_end(const MqlArray<C> &a, int from, int n)   // a text ends at its 0
 {
     size_t end = (size_t)from;
     while(end < a.v.size() && (n < 0 || end < (size_t)(from + n)) && a.v[end]) end++;
     return end;
 }
-template <class C> string CharArrayToString(const MqlArray<C> &a, int from = 0, int n = -1, uint = 0)
-{ return string(std::string(a.v.begin() + from, a.v.begin() + (long)text_end(a, from, n))); }
+template <class C> string CharArrayToString(const MqlArray<C> &a, int from = 0, int n = -1, uint page = CP_ACP)
+{
+    const std::string bytes(a.v.begin() + from, a.v.begin() + (long)text_end(a, from, n));
+    return string(page == CP_UTF8 ? bytes : in_own_page(bytes));
+}
 inline string ShortArrayToString(const MqlArray<ushort> &a, int from = 0, int n = -1)
 { return string(utf8(std::u16string(a.v.begin() + from, a.v.begin() + (long)text_end(a, from, n)))); }
 inline long StringToInteger(const string &s) { return std::strtol(s.s.c_str(), nullptr, 10); }
@@ -497,9 +503,6 @@ inline OpenFile &open_file(int handle)
 }
 inline void FileClose(int handle) { open_file(handle); terminal.open_files.erase(handle); }
 inline bool FileDelete(const string &name, int = 0) { return !terminal.keeps_files && terminal.files.erase(name.s) > 0; }
-// The computer's own code page (CP_ACP) has one byte for a letter, and here the English ones only: another is lost.
-template <class Text> std::string in_own_page(const Text &letters)
-{ std::string s; for(auto c : letters) s += c & ~0x7F ? '?' : (char)c; return s; }
 inline uint FileWriteString(int handle, const string &text, int = -1)
 {
     const OpenFile &file = open_file(handle);

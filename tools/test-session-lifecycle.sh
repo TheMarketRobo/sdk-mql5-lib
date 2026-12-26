@@ -6,6 +6,7 @@
 # chart, in both dialects. It holds, in tools/simulator/session-lifecycle.cpp:
 #
 #   - a start opens one session, over TLS, for this licence, version, magic number and account;
+#   - a call brings its whole text, whatever letters the names in it have;
 #   - a start refused because the licence already has all its sessions is tried again every minute, for
 #     seven minutes: a robot waits for that before it trades, an indicator goes on drawing;
 #   - a start whose configuration the robot does not take leaves no session open at the server;

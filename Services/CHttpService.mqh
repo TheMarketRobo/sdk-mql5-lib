@@ -309,7 +309,11 @@ CTMKR_HttpResponse* CTMKR_HttpService::post_webrequest(string endpoint, string j
         Print("============================================================");
     }
 
-    StringToCharArray(tmkr_data, post_data, 0, StringLen(tmkr_data), CP_UTF8);
+    // The count is one of bytes, and a letter can take more than one: -1 is all of them (WHOLE_ARRAY is 0
+    // in MQL4). The text's closing 0 comes too, and is not a part of the body.
+    int tmkr_size = StringToCharArray(tmkr_data, post_data, 0, -1, CP_UTF8);
+    if(tmkr_size > 0 && post_data[tmkr_size - 1] == 0)
+        ArrayResize(post_data, tmkr_size - 1);
 
     CTMKR_HttpResponse* response = new CTMKR_HttpResponse();
     if(response == NULL) return NULL;

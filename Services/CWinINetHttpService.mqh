@@ -229,7 +229,7 @@ int WinINetPost(const string host,
 
     // --- Prepare body bytes ---
     uchar body_data[];
-    int body_len = StringToCharArray(body, body_data, 0, WHOLE_ARRAY, CP_UTF8);
+    int body_len = StringToCharArray(body, body_data, 0, -1, CP_UTF8);   // all of it; WHOLE_ARRAY is 0 in MQL4
     if(body_len > 0 && body_data[body_len - 1] == 0)
         body_len--;
 

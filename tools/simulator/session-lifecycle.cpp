@@ -422,6 +422,7 @@ static void stops_itself(const char *why)
 }
 CASE(a_robot_that_ends_its_session_leaves_the_chart) { stops_itself("Daily loss limit reached"); }
 CASE(a_robot_that_ends_its_session_leaves_the_chart_whatever_it_says) { stops_itself("Daily loss limit \"5%\" reached"); }
+CASE(a_robot_that_ends_its_session_leaves_the_chart_in_any_language) { stops_itself("Дневной лимит убытка достигнут"); }
 class HearsNothing : public ClosesItsTrades   // its OnChartEvent() does not pass the SDK's events on
 {
 public:
@@ -1053,6 +1054,18 @@ CASE(a_saved_session_goes_on_whatever_the_servers_name_is)
     terminal.texts[ACCOUNT_SERVER] = "Сервер|実 1";   // the file has a | between two values
     a_restart_resumes_the_saved_session();
 }
+// A name can have any letter, and a call brings it whole.
+static void start_brings_names_in_any_language(int (*attach_it)())
+{
+    terminal.texts[ACCOUNT_NAME] = "Александра";          // ten letters, twenty bytes
+    terminal.texts[ACCOUNT_COMPANY] = "Пример брокера";   // "an example of a broker"
+    expect(attach_it() == INIT_SUCCEEDED, "OnInit() succeeds");
+    expect_eq(said("/robot/start", "static_fields.account_name"), "\"Александра\"", "the start gives the customer's name");
+    expect_eq(said("/robot/start", "static_fields.account_company"), "\"Пример брокера\"", "and the broker's");
+    expect(server.active, "the server has a session");
+}
+CASE(utf8_body_is_not_truncated) { start_brings_names_in_any_language(attach_robot); }
+CASE(utf8_body_of_an_indicator_is_not_truncated) { start_brings_names_in_any_language(attach_indicator); }
 static void computer_clock_is_off_by(long seconds)   // and its time zone is right
 {
     terminal.local_time += seconds;
