@@ -76,6 +76,11 @@
 #   |                 | server's switch a heartbeat is v1.5.0's, byte for byte; with    |
 #   |                 | it, every deal is sent until the server acknowledges it.        |
 #   |                 | Local-only; NOTE where clang++ or python3 is missing.           |
+#   | session-state   | tools/test-session-state.sh (SDK v1.7.1): the session an        |
+#   |                 | indicator keeps for its next load, run in the same simulator:   |
+#   |                 | the next load goes on in it, only its API key opens the file,   |
+#   |                 | and an older build's files are taken over. Local-only; NOTE     |
+#   |                 | where clang++ or python3 is missing.                            |
 #   | docs            | tools/test-docs.sh: README.md and docs/ say what the headers    |
 #   |                 | do: names and values, the TMR_SDK_DISABLED switch, every public |
 #   |                 | method in the reference, include paths, quoted messages, links, |
@@ -265,6 +270,11 @@ gate_sdk_identity() { bash "$ROOT/tools/test-sdk-identity.sh"; }
 gate_deal_reporting() { bash "$ROOT/tools/test-deal-reporting.sh"; }
 
 # ---------------------------------------------------------------------------
+# session-state — an indicator's saved session, both dialects in a simulated terminal. LOCAL-ONLY.
+# ---------------------------------------------------------------------------
+gate_session_state() { bash "$ROOT/tools/test-session-state.sh"; }
+
+# ---------------------------------------------------------------------------
 # docs — the documents say what the headers do. LOCAL-ONLY.
 # ---------------------------------------------------------------------------
 gate_docs() { bash "$ROOT/tools/test-docs.sh"; }
@@ -310,6 +320,7 @@ run_gate "session-continuity" gate_session_continuity
 run_gate "final-stats"      gate_final_stats
 run_gate "sdk-identity"     gate_sdk_identity
 run_gate "deal-reporting"   gate_deal_reporting
+run_gate "session-state"    gate_session_state
 run_gate "docs"             gate_docs
 run_gate "licence-redproof" gate_licence_redproof
 

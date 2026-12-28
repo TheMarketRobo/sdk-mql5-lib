@@ -50,6 +50,7 @@ themarketrobo/                    # SDK root (e.g. MQL5/Include/themarketrobo/ o
 │   └── CFinalStats.mqh           # Session statistics
 ├── Utils/                        # Utility classes
 │   ├── CSDKLogger.mqh            # Log levels
+│   ├── CSDKSealedFile.mqh        # The file that keeps an indicator's session
 │   ├── CSDKUserErrors.mqh        # Alerts and messages for the customer
 │   └── CSDK_Events.mqh           # Event definitions
 ├── TMR_Platform.mqh              # MQL4/MQL5 platform compatibility layer

@@ -83,10 +83,27 @@ public:
 
 //--- the chart it is on --------------------------------------------------------------------------
 static std::shared_ptr<CTMKR_RobotBase> program;
+// What an SDK before 1.7.1 makes of a saved session: a line in clear with the key in it, under a name that shows the key's
+// first 8 characters. The one that names the account is 1.7.0's.
+static void save_as_an_older_sdk_does(bool with_the_account)
+{
+    std::string line = TMKRSealedRead(terminal.files.begin()->first, KEY).s;   // session|lifetime|end|token|login|server
+    size_t token = 0;
+    for(int bars = 0; bars < 3; bars++) token = line.find('|', token) + 1;
+    line.insert(token, std::string(KEY) + "|");
+    if(!with_the_account) line.erase(line.find("|5551234|account"));
+    terminal.files = {{"TMR_session_" + std::to_string(terminal.chart) + "_" + std::string(KEY).substr(0, 8) + ".dat", line}};
+}
+static bool product_is_updated = false;   // the copy that is unloaded was built with SDK 1.7.0, and the next one is not
+static void unload(CTMKR_RobotBase &copy, int reason)
+{
+    copy.on_deinit(reason);
+    if(product_is_updated && !terminal.files.empty()) save_as_an_older_sdk_does(true);
+}
 static void detach(int reason)   // OnDeinit()
 {
     if(!program) return expect(false, "a program is on the chart, to be taken off");
-    program->on_deinit(reason);
+    unload(*program, reason);
     program.reset();
     terminal.events.clear();
 }
@@ -975,24 +992,20 @@ CASE(a_saved_session_whose_token_has_ended_makes_room_for_a_new_one)
     saved_session_makes_room(REASON_CHARTCHANGE, 300, KEY);
     expect_eq(said("/robot/end", "final_stats.shutdown_reason"), "\"Loaded again after the session token had expired\"", "for this reason");
 }
-CASE(a_saved_session_of_another_key_makes_room_for_a_new_one)
-{
-    // The saved file's name has the first 8 characters of the key, and these two have the same
-    saved_session_makes_room(REASON_PARAMETERS, 0, "test-api-key-2");
-    expect_eq(said("/robot/end", "final_stats.shutdown_reason"), "\"Loaded again with another API key\"", "for this reason");
-}
-CASE(an_indicator_with_a_new_key_runs_once_there_is_room)
+static void new_key_runs_once_there_is_room(const char *key)
 {
     attach_indicator();
     run(90);
     detach(REASON_PARAMETERS);
-    attach_indicator("new-api-key");   // it does not know of the session that the other key opened
+    attach_indicator(key);   // it does not know of the session that the other key opened, and cannot read of it
     run(270);
     server.active = false;   // the server has ended the silent session by itself
     run(60);
     expect(program && program->get_start_refusal() == TMKR_START_OK && server.active, "the indicator is in a session of its own");
     expect(terminal.alerts.size() <= 1, "the customer was told at most once that it waits");
 }
+CASE(an_indicator_with_a_new_key_runs_once_there_is_room) { new_key_runs_once_there_is_room("new-api-key"); }
+CASE(an_indicator_with_a_new_key_that_begins_like_the_old_one_does_too) { new_key_runs_once_there_is_room("test-api-key-2"); }
 CASE(a_saved_session_whose_end_does_not_arrive_is_waited_for)
 {
     attach_indicator();
@@ -1017,7 +1030,7 @@ static void load_the_new_copy_first(long seconds = 0, int deinit_reason = REASON
     run(seconds);
     const int timer = terminal.timer;   // each copy has one of its own
     const ulong timer_at = terminal.timer_at;
-    old_copy->on_deinit(deinit_reason);
+    unload(*old_copy, deinit_reason);
     terminal.timer = timer;
     terminal.timer_at = timer_at;
 }
@@ -1061,6 +1074,22 @@ CASE(a_new_copy_that_is_loaded_first_and_gets_a_session_ends_the_one_of_the_old_
     expect(program && !server.active && second.active, "one session is open");
     expect(terminal.files.empty(), "no file stays behind");
     expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+// After an update of the product the old copy is one of an older build.
+CASE(an_update_goes_on_in_the_saved_session)
+{
+    product_is_updated = true;
+    a_restart_resumes_the_saved_session();
+}
+CASE(an_update_that_is_loaded_first_goes_on_in_the_session_of_the_old_copy)
+{
+    product_is_updated = true;
+    new_copy_goes_on_in_the_session_of_the_old_one(0);
+}
+CASE(an_update_that_is_loaded_first_and_gets_a_session_ends_the_one_of_the_old_copy)
+{
+    product_is_updated = true;
+    a_new_copy_that_is_loaded_first_and_gets_a_session_ends_the_one_of_the_old_copy();
 }
 // Another program on the computer, one that makes a backup say, can have the file of a saved session open: the
 // terminal reads the file then, and cannot delete it.
@@ -1164,11 +1193,7 @@ static void use_another_server() { terminal.texts[ACCOUNT_SERVER] = "Another-Liv
 CASE(a_saved_session_of_another_server_makes_room_for_a_new_one) { saved_session_of_another_account_makes_room(95, use_another_server); }
 // The terminal can be on the other account already when it unloads the indicator
 CASE(a_session_is_saved_with_the_account_it_was_started_for) { saved_session_of_another_account_makes_room(90, use_another_login); }
-static void forget_the_account()   // as an SDK up to 1.6.1 saved a session
-{
-    std::string &line = terminal.files.begin()->second;
-    line.erase(line.find("|5551234|account"));
-}
+static void forget_the_account() { save_as_an_older_sdk_does(false); }   // SDK 1.6.1 and older
 CASE(a_saved_session_that_names_no_account_makes_room_for_a_new_one) { saved_session_of_another_account_makes_room(95, forget_the_account); }
 CASE(a_saved_session_goes_on_whatever_the_servers_name_is)
 {

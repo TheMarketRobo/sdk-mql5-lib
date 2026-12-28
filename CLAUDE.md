@@ -37,7 +37,7 @@ The parent repo (`mql5-sample-lib`) contains the sample integrations. The standa
 
 ## Language
 
-MQL4/MQL5 (C++-like). Files are `.mqh` headers — no standalone compilation. Compilation requires MetaEditor (MetaTrader IDE); there is no CLI build system. Only MetaEditor proves that a change compiles, and only a chart shows it against a real account. What the SDK sends to the server, and when, can be tested without either: `tools/simulator/` runs the headers in a simulated terminal (see `session-lifecycle` and `deal-reporting` below).
+MQL4/MQL5 (C++-like). Files are `.mqh` headers — no standalone compilation. Compilation requires MetaEditor (MetaTrader IDE); there is no CLI build system. Only MetaEditor proves that a change compiles, and only a chart shows it against a real account. What the SDK sends to the server, and when, can be tested without either: `tools/simulator/` runs the headers in a simulated terminal (see `session-lifecycle`, `deal-reporting` and `session-state` below).
 
 ## CI and local verification
 
@@ -118,6 +118,10 @@ test server in both dialects. It holds that a heartbeat without the server's swi
 for byte, that with it every deal of the robot, and no other trade, is sent until the server
 acknowledges it, and that the trades change nothing else the robot sends. It takes about fifteen
 seconds and needs `clang++` and `python3` (without them: NOTE).
+The same simulator runs `session-state`, `tools/test-session-state.sh` (v1.7.1): an indicator is
+loaded, taken off the chart and loaded again. It holds that the next load goes on in the session, that
+only the API key and the name a file was written with open it, that no file and no file name shows a
+part of an API key or of a token, and that the files of SDK 1.7.0 and older are taken over.
 When the SDK starts to use a terminal function the simulator lacks, `clang++` names it: add it to
 `terminal.hpp`.
 And so is `docs`, `tools/test-docs.sh`, which holds `README.md` and `docs/` to the headers: names and
@@ -158,7 +162,7 @@ section **in the same PR**. Full fleet contract: hub's `.claude/rules/local-veri
 - `Services/` — `CHttpService`, `CWinINetHttpService`, `CDataCollectorService`, `Json.mqh` (CJAVal)
 - `Models/` — pure data structs (`CConfigField`, `CConfigSchema`, `CSessionSymbol`, `CFinalStats`)
 - `Interfaces/` — `IRobotConfig.mqh`, the abstract base for vendor config, and `ITMKR_SymbolGate.mqh`, a robot's own answer to a symbol change (optional)
-- `Utils/` — `CSDKLogger`, `CSDKUserErrors`, `CSDK_Events`
+- `Utils/` — `CSDKLogger`, `CSDKUserErrors`, `CSDK_Events`, `CSDKSealedFile` (an indicator's saved session)
 - `TMKR_Compat.mqh` — the names of before the 2026 rename, as macros for the new ones; the last include, so that vendor code of any age compiles
 - `docs/` — `API_REFERENCE.md`, `MQL4_CROSS_PLATFORM.md`, `STRATEGY_TESTER_GUIDE.md`, integration booklets, schemas
 

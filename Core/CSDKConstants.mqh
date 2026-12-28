@@ -45,6 +45,19 @@
 //+------------------------------------------------------------------+
 //| SDK Version                                                       |
 //+------------------------------------------------------------------+
+// v1.7.1 (2026-12-28) — an indicator's session state is stored safely.
+//   - The session an indicator keeps for its next load (another timeframe,
+//     changed inputs, a template, a recompile) is in a sealed file now:
+//     only the API key it was saved with opens it, under its own name and
+//     unchanged (Utils/CSDKSealedFile.mqh). In any other case a new session
+//     starts, as it always did without a saved one.
+//   - That file and the kill file have new names, TMR_state_<chart>_<id>.dat
+//     and TMR_killed_<chart>_<id>.dat. An indicator takes over what a build
+//     with an older SDK left on its chart. A stopped indicator stays stopped.
+//     A session that 1.7.0 saved goes on. One that 1.6.1 or older saved names
+//     no trading account, so it is ended, and a new one starts.
+//   - Nothing changes for a robot, for vendor code or on the wire.
+//   Additive: MIN_REQUIRED_SDK_VERSION unchanged.
 // v1.7.0 (2026-12-26) — a product stays through a short loss of the
 //   connection, and says why when it leaves. A compiled program keeps the SDK
 //   it was built with, so compile your product again to get this. Your own
@@ -367,7 +380,7 @@
 //   Required minimum version for products that must run in MT4/MT5
 //   Strategy Tester. Older SDKs don't have TMR_IsInTester() or the
 //   init_common tester gate.
-#define TMKR_SDK_VERSION "1.7.0"
+#define TMKR_SDK_VERSION "1.7.1"
 #define TMKR_UUID_LENGTH 36  // Standard UUID format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
 //+------------------------------------------------------------------+

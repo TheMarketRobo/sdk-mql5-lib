@@ -16,6 +16,7 @@
 #include "CConfigurationManager.mqh"
 #include "CSymbolManager.mqh"
 #include "../Utils/CSDKLogger.mqh"
+#include "../Utils/CSDKSealedFile.mqh"
 #include "../Services/CHttpService.mqh"
 #include "../Services/CDataCollectorService.mqh"
 #include "../Interfaces/IRobotConfig.mqh"
@@ -74,6 +75,7 @@ public:
     bool try_restore_session();
     void save_session_state();
     void clear_session_state();
+    void take_over_old_files();
     void write_kill_file();
     bool check_kill_file() const;
     void clear_kill_file();
@@ -107,8 +109,10 @@ public:
     ENUM_TMKR_PRODUCT_TYPE get_product_type() const;
 
 private:
+    string get_api_key() const;
     string get_state_filename() const;
     string get_kill_filename() const;
+    bool   has_ended(long tmkr_expiration_ts) const;
 };
 
 //+------------------------------------------------------------------+
@@ -126,7 +130,7 @@ CTMKR_Context::CTMKR_Context(string api_key, string robot_version_uuid, long mag
     m_start_first_try     = 0;
     m_start_last_try      = 0;
     m_loaded_at           = GetTickCount();
-    m_saved_line          = "";
+    m_saved_line          = "-";   // none yet: a file that this key does not open reads as ""
     session_manager       = NULL;
     heartbeat_manager     = NULL;
     token_manager         = NULL;
@@ -221,6 +225,15 @@ bool CTMKR_Context::start()
 }
 
 //+------------------------------------------------------------------+
+//| The licence key the product was given                             |
+//+------------------------------------------------------------------+
+string CTMKR_Context::get_api_key() const
+{
+    if(CheckPointer(session_manager) == POINTER_INVALID) return "";
+    return session_manager.get_api_key();
+}
+
+//+------------------------------------------------------------------+
 //| Whether the start that failed is to be tried again, and whether   |
 //| that is due now                                                   |
 //+------------------------------------------------------------------+
@@ -241,45 +254,40 @@ bool CTMKR_Context::is_just_loaded() const { return TMR_SecondsSince(m_loaded_at
 //+------------------------------------------------------------------+
 string CTMKR_Context::get_state_filename() const
 {
-    string api_key = "";
-    if(CheckPointer(session_manager) != POINTER_INVALID)
-        api_key = session_manager.get_api_key();
-    string key_prefix = StringSubstr(api_key, 0, 8);
-    return "TMR_session_" + IntegerToString(ChartID()) + "_" + key_prefix + ".dat";
+    return "TMR_state_" + IntegerToString(ChartID()) + "_" + TMKRFileId(get_api_key()) + ".dat";
+}
+
+//+------------------------------------------------------------------+
+//| Has a saved token ended? 0: its end is not known.                 |
+//+------------------------------------------------------------------+
+bool CTMKR_Context::has_ended(long tmkr_expiration_ts) const
+{
+    return tmkr_expiration_ts > 0 && (long)TimeGMT() >= tmkr_expiration_ts;
 }
 
 //+------------------------------------------------------------------+
 //| Save session state to file for resumption after non-destructive   |
-//| deinit (chart change, parameter change, recompile, etc.)          |
+//| deinit (chart change, parameter change, recompile, etc.). Only    |
+//| the same API key opens the file (Utils/CSDKSealedFile.mqh).       |
 //+------------------------------------------------------------------+
 void CTMKR_Context::save_session_state()
 {
     if(CheckPointer(session_manager) == POINTER_INVALID || !session_manager.is_session_active())
         return;
 
-    string fname = get_state_filename();
-    int handle = FileOpen(fname, FILE_WRITE | FILE_TXT | FILE_ANSI, '\t', CP_UTF8);   // a server's name can have any letter
-    if(handle == INVALID_HANDLE)
+    ulong sid = session_manager.get_session_id();
+
+    // Format: session_id|expires_in|expiration_ts|jwt|login|server (last, because its name may hold a '|')
+    string tmkr_line = IntegerToString(sid) + "|"
+                + IntegerToString(token_manager.get_expires_in()) + "|"
+                + IntegerToString(token_manager.get_expiration_timestamp()) + "|"
+                + token_manager.get_token() + "|"
+                + session_manager.get_account();
+    if(!TMKRSealedWrite(get_state_filename(), get_api_key(), tmkr_line))
     {
-        if(SDKShouldLogWarning()) Print("SDK Warning: Could not save session state (FileOpen failed).");
+        if(SDKShouldLogWarning()) Print("SDK Warning: Could not save session state; the next load starts a new session.");
         return;
     }
-
-    string jwt = token_manager.get_token();
-    int    expires_in = token_manager.get_expires_in();
-    long   exp_ts = token_manager.get_expiration_timestamp();
-    ulong  sid = session_manager.get_session_id();
-    string api_key = session_manager.get_api_key();
-
-    // Format: session_id|expires_in|expiration_ts|api_key|jwt|login|server (last, because its name may hold a '|')
-    string tmkr_line = IntegerToString(sid) + "|"
-                + IntegerToString(expires_in) + "|"
-                + IntegerToString(exp_ts) + "|"
-                + api_key + "|"
-                + jwt + "|"
-                + session_manager.get_account();
-    FileWriteString(handle, tmkr_line);
-    FileClose(handle);
 
     if(SDKShouldLogInfo()) Print("SDK Info: Session state saved for resumption (session ", sid, ").");
 }
@@ -291,54 +299,38 @@ void CTMKR_Context::save_session_state()
 //+------------------------------------------------------------------+
 bool CTMKR_Context::try_restore_session()
 {
+    take_over_old_files();   // here too: the old copy can save its session after this one was loaded
+
     string fname = get_state_filename();
 
     if(!FileIsExist(fname))
         return false;
 
-    int handle = FileOpen(fname, FILE_READ | FILE_TXT | FILE_ANSI, '\t', CP_UTF8);
-    if(handle == INVALID_HANDLE)
-    {
-        if(SDKShouldLogInfo()) Print("SDK Info: Session state file exists but could not be opened.");
-        return false;
-    }
-
-    string tmkr_line = FileReadString(handle);
-    FileClose(handle);
+    string tmkr_line = TMKRSealedRead(fname, get_api_key());
     FileDelete(fname);
 
-    if(tmkr_line == "" || tmkr_line == m_saved_line)
+    if(tmkr_line == m_saved_line)
         return false;
     m_saved_line = tmkr_line;
 
-    // Parse: session_id|expires_in|expiration_ts|api_key|jwt|login|server
+    // Parse: session_id|expires_in|expiration_ts|jwt|login|server. SDK 1.6.1 and older named no account.
     string parts[];
-    int count = StringSplit(tmkr_line, '|', parts);
-    if(count < 5)
+    if(StringSplit(tmkr_line, '|', parts) < 4)
     {
-        if(SDKShouldLogWarning()) Print("SDK Warning: Corrupt session state file (expected 5 fields, got ", count, ").");
+        if(SDKShouldLogWarning()) Print("SDK Warning: Saved session could not be read — starting fresh session.");
         return false;
     }
 
     ulong  saved_sid     = (ulong)StringToInteger(parts[0]);
     int    saved_exp_in  = (int)StringToInteger(parts[1]);
     long   saved_exp_ts  = (long)StringToInteger(parts[2]);
-    string saved_api_key = parts[3];
-    string saved_jwt     = parts[4];
-    string saved_account = StringSubstr(tmkr_line, StringLen(parts[0] + parts[1] + parts[2] + parts[3] + parts[4]) + 5);
+    string saved_jwt     = parts[3];
+    string saved_account = StringSubstr(tmkr_line, StringLen(parts[0] + parts[1] + parts[2] + parts[3]) + 4);
 
     // The old copy of this indicator has saved it only now, and this copy has started one of its own
     if(session_manager.is_session_active() && saved_sid != session_manager.get_session_id())
     {
         session_manager.end_saved_session(saved_jwt, saved_exp_ts, "Loaded again in a new session");
-        return false;
-    }
-
-    // Validate the API key matches (user might have changed inputs)
-    if(saved_api_key != session_manager.get_api_key())
-    {
-        if(SDKShouldLogInfo()) Print("SDK Info: Saved session API key mismatch — starting fresh session.");
-        session_manager.end_saved_session(saved_jwt, saved_exp_ts, "Loaded again with another API key");
         return false;
     }
 
@@ -351,7 +343,7 @@ bool CTMKR_Context::try_restore_session()
     }
 
     // Check token expiry — if already expired, start fresh
-    if(saved_exp_ts > 0 && (long)TimeGMT() >= saved_exp_ts)
+    if(has_ended(saved_exp_ts))
     {
         if(SDKShouldLogInfo()) Print("SDK Info: Saved session token expired — starting fresh session.");
         session_manager.end_saved_session(saved_jwt, saved_exp_ts, "Loaded again after the session token had expired");
@@ -388,11 +380,7 @@ void CTMKR_Context::clear_session_state()
 //+------------------------------------------------------------------+
 string CTMKR_Context::get_kill_filename() const
 {
-    string api_key = "";
-    if(CheckPointer(session_manager) != POINTER_INVALID)
-        api_key = session_manager.get_api_key();
-    string key_prefix = StringSubstr(api_key, 0, 8);
-    return "TMR_killed_" + IntegerToString(ChartID()) + "_" + key_prefix + ".dat";
+    return "TMR_killed_" + IntegerToString(ChartID()) + "_" + TMKRFileId(get_api_key()) + ".dat";
 }
 
 //+------------------------------------------------------------------+
@@ -430,6 +418,64 @@ void CTMKR_Context::clear_kill_file()
     {
         FileDelete(fname);
         if(SDKShouldLogInfo()) Print("SDK Info: Kill file cleared — fresh session allowed.");
+    }
+}
+
+//+------------------------------------------------------------------+
+//| Take over the files of a build with SDK 1.7.0 or older. It named  |
+//| both of them in another way, and kept a session as one line:      |
+//| session_id|expires_in|expiration_ts|api_key|jwt, and from 1.7.0   |
+//| on |login|server after it.                                        |
+//| This product's files on this chart get their new form. A session  |
+//| that nobody can use or end any more is removed, whoever left it.  |
+//| Any other file stays as it is, for the product that still uses it.|
+//+------------------------------------------------------------------+
+void CTMKR_Context::take_over_old_files()
+{
+    string tmkr_mine = "_" + IntegerToString(ChartID()) + "_" + StringSubstr(get_api_key(), 0, 8) + ".dat";
+
+    if(FileIsExist("TMR_killed" + tmkr_mine))
+    {
+        write_kill_file();
+        FileDelete("TMR_killed" + tmkr_mine);
+    }
+
+    string tmkr_names[];
+    string tmkr_name = "";
+    long tmkr_search = FileFindFirst("TMR_session_*", tmkr_name);
+    if(tmkr_search == INVALID_HANDLE)
+        return;
+    do
+    {
+        ArrayResize(tmkr_names, ArraySize(tmkr_names) + 1);
+        tmkr_names[ArraySize(tmkr_names) - 1] = tmkr_name;
+    }
+    while(FileFindNext(tmkr_search, tmkr_name));
+    FileFindClose(tmkr_search);
+
+    for(int tmkr_i = 0; tmkr_i < ArraySize(tmkr_names); tmkr_i++)
+    {
+        int tmkr_handle = FileOpen(tmkr_names[tmkr_i], FILE_READ | FILE_TXT | FILE_ANSI, '\t', CP_UTF8);
+        if(tmkr_handle == INVALID_HANDLE)
+            continue;
+        string tmkr_line = FileReadString(tmkr_handle);
+        FileClose(tmkr_handle);
+        string tmkr_parts[];
+        bool tmkr_is_session = (StringSplit(tmkr_line, '|', tmkr_parts) >= 5);
+
+        bool tmkr_is_mine = (tmkr_names[tmkr_i] == "TMR_session" + tmkr_mine);
+        // SDK 1.7.0 still ends a session that long after its token has ended: see end_saved_session()
+        bool tmkr_is_over = (tmkr_is_session &&
+                             has_ended((long)StringToInteger(tmkr_parts[2]) + TMKR_TOKEN_REFRESH_GRACE_SECONDS));
+        if(tmkr_is_mine && tmkr_is_session && tmkr_parts[3] == get_api_key())
+        {
+            // The same line without the key
+            string tmkr_head = tmkr_parts[0] + "|" + tmkr_parts[1] + "|" + tmkr_parts[2] + "|";
+            TMKRSealedWrite(get_state_filename(), get_api_key(),
+                            tmkr_head + StringSubstr(tmkr_line, StringLen(tmkr_head + tmkr_parts[3]) + 1));
+        }
+        if(tmkr_is_mine || tmkr_is_over)
+            TMKRFileWipe(tmkr_names[tmkr_i]);
     }
 }
 

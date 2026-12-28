@@ -103,7 +103,7 @@ known |= set(re.findall(r"(?m)^[ \t]*(?:\w+[\s*&]+)+?(\w+)\s*\(", examples))
 SDK_NAME = re.compile(
     r"\b(?:SDK_[A-Z][A-Z0-9_]*|ENUM_(?:SDK|TMKR)_\w+|[CIS]?TMKR_\w+|TMR_\w+|(?:TMKR|SDK|Tmr)[A-Z][a-z]\w*|Fire_\w+"
     r"|(?:set|get|is|on|with|create|can|validate|update)_\w+(?=\())")
-FILE_NAMES = {"SDK_INTEGRATION_BOOKLET", "TMR_session_", "TMR_killed_"}
+FILE_NAMES = {"SDK_INTEGRATION_BOOKLET", "TMR_state_", "TMR_killed_"}
 unknown = {}
 for place, m in find(SDK_NAME, everywhere):
     name = m.group()
