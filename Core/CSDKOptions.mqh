@@ -4,8 +4,8 @@
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-#ifndef CSDK_OPTIONS_MQH
-#define CSDK_OPTIONS_MQH
+#ifndef TMKR_CSDK_OPTIONS_MQH
+#define TMKR_CSDK_OPTIONS_MQH
 
 #include "CSDKConstants.mqh"
 #include "../Utils/CSDKLogger.mqh"
@@ -125,7 +125,7 @@ void CTMKR_Options::set_enable_config_change_requests(bool enable)
     if(!enable)
     {
         if(SDKShouldLogInfo()) Print("SDK Info: Configuration change requests DISABLED. ",
-              "Server config change requests will be ignored.");
+              "Server config change requests will be rejected.");
     }
 }
 
@@ -229,7 +229,7 @@ void CTMKR_Options::print_options() const
     Print("  Config change requests: ", m_enable_config_change_requests ? "ENABLED" : "DISABLED");
     Print("  Symbol change requests: ", m_enable_symbol_change_requests ? "ENABLED" : "DISABLED");
     Print("  Token refresh threshold: ", m_token_refresh_threshold_seconds, " seconds");
-    Print("  Max heartbeat failure intervals: ", m_max_heartbeat_failure_intervals, " (remove product after this many failed heartbeats)");
+    Print("  Max heartbeat failure intervals: ", m_max_heartbeat_failure_intervals, " (remove product after this many without a heartbeat that succeeds)");
     Print("  Log level: ", SDKLogLevelToString(TMKRGetLogLevel()));
     Print("===================");
 }

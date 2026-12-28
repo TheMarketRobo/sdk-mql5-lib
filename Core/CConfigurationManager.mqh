@@ -4,8 +4,8 @@
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-#ifndef CCONFIGURATION_MANAGER_MQH
-#define CCONFIGURATION_MANAGER_MQH
+#ifndef TMKR_CCONFIGURATION_MANAGER_MQH
+#define TMKR_CCONFIGURATION_MANAGER_MQH
 
 #include <Object.mqh>
 #include "../Interfaces/IRobotConfig.mqh"
@@ -18,6 +18,9 @@
 #define TMKR_CONFIG_ERROR_OUT_OF_RANGE     "OUT_OF_RANGE"
 #define TMKR_CONFIG_ERROR_FIELD_NOT_FOUND  "FIELD_NOT_FOUND"
 #define TMKR_CONFIG_ERROR_READ_ONLY_FIELD  "READ_ONLY_FIELD"
+
+// What the customer reads when the product's code has switched config changes off
+#define TMKR_CONFIG_CHANGES_ARE_OFF "This robot does not accept changes to its settings while it is running."
 
 /**
  * @class CConfigurationManager
@@ -103,13 +106,13 @@ bool CTMKR_ConfigurationManager::validate_initial_config(const CTMKR_JAVal &serv
 //+------------------------------------------------------------------+
 void CTMKR_ConfigurationManager::process_change_request(const CTMKR_JAVal &change_request)
 {
-    if(!m_enabled)
-    {
-        if(SDKShouldLogInfo()) Print("SDK Info: Config change request received but feature is DISABLED. Ignoring.");
-        return;
-    }
-    
+    if(change_request.get_type() == TMKR_JA_NULL) return;   // the server's word for "no change"
     if(CheckPointer(m_robot_config) == POINTER_INVALID) return;
+
+    // A product can switch config changes off in its code. The request is answered all the same: the
+    // server asks again at every heartbeat until it is, and the customer reads why nothing changed.
+    if(!m_enabled && SDKShouldLogInfo())
+        Print("SDK Info: Config change request received but feature is DISABLED. Rejecting it.");
 
     clear_pending_results();
     m_pending_change_results = new CTMKR_JAVal(TMKR_JA_OBJECT);
@@ -165,6 +168,7 @@ void CTMKR_ConfigurationManager::process_change_request(const CTMKR_JAVal &chang
             string field_name = field_node.get_string();
             string new_value_str = (CheckPointer(value_node) != POINTER_INVALID) 
                                    ? value_node.to_string() : "";
+            string tmkr_asked = new_value_str;   // as JSON, so with its type
             
             // Remove quotes from string values
             if(StringLen(new_value_str) >= 2 && 
@@ -184,11 +188,11 @@ void CTMKR_ConfigurationManager::process_change_request(const CTMKR_JAVal &chang
             
             // requested_value (required)
             CTMKR_JAVal* rv_val = new CTMKR_JAVal();
-            rv_val.set_string(new_value_str);
+            rv_val.parse(tmkr_asked);
             result_item.Add("requested_value", rv_val);
             
-            string tmkr_reason = "";
-            if(m_robot_config.validate_field(field_name, new_value_str, tmkr_reason))
+            string tmkr_reason = m_enabled ? "" : TMKR_CONFIG_CHANGES_ARE_OFF;
+            if(m_enabled && m_robot_config.validate_field(field_name, new_value_str, tmkr_reason))
             {
                 // Capture the pre-update value for the change event (see the fire below).
                 string tmkr_old_value = m_robot_config.get_field_as_string(field_name);
@@ -199,9 +203,20 @@ void CTMKR_ConfigurationManager::process_change_request(const CTMKR_JAVal &chang
                 acc_val.set_bool(true);
                 result_item.Add("accepted", acc_val);
                 
-                // applied_value (optional but included on success)
+                // applied_value (optional but included on success): what the field holds now, with
+                // the field's own type. A choice is what was asked for.
                 CTMKR_JAVal* av_val = new CTMKR_JAVal();
-                av_val.set_string(new_value_str);
+                av_val.parse(tmkr_asked);
+                CTMKR_ConfigField* tmkr_field = m_robot_config.get_field_definition(field_name);
+                if(tmkr_field != NULL)
+                {
+                    switch(tmkr_field.m_type)
+                    {
+                        case TMKR_CONFIG_FIELD_INTEGER: av_val.set_long(StringToInteger(new_value_str)); break;
+                        case TMKR_CONFIG_FIELD_DECIMAL: av_val.set_double(StringToDouble(new_value_str)); break;
+                        case TMKR_CONFIG_FIELD_BOOLEAN: av_val.set_bool(new_value_str == "true" || new_value_str == "1"); break;
+                    }
+                }
                 result_item.Add("applied_value", av_val);
                 
                 accepted_count++;
@@ -216,7 +231,7 @@ void CTMKR_ConfigurationManager::process_change_request(const CTMKR_JAVal &chang
                 tmkr_config_event.field_name = field_name;
                 tmkr_config_event.old_value  = tmkr_old_value;
                 tmkr_config_event.new_value  = new_value_str;
-                Fire_Config_Change_Event(0, tmkr_config_event);
+                TMKRFireConfigChangeEvent(0, tmkr_config_event);
             }
             else
             {
@@ -227,7 +242,7 @@ void CTMKR_ConfigurationManager::process_change_request(const CTMKR_JAVal &chang
                 
                 // error_code
                 CTMKR_JAVal* ec_val = new CTMKR_JAVal();
-                ec_val.set_string(TMKR_CONFIG_ERROR_INVALID_VALUE);
+                ec_val.set_string(m_enabled ? TMKR_CONFIG_ERROR_INVALID_VALUE : TMKR_CONFIG_ERROR_READ_ONLY_FIELD);
                 result_item.Add("error_code", ec_val);
                 
                 // error_message
@@ -261,7 +276,6 @@ void CTMKR_ConfigurationManager::process_change_request(const CTMKR_JAVal &chang
 //+------------------------------------------------------------------+
 CTMKR_JAVal* CTMKR_ConfigurationManager::get_pending_results()
 {
-    if(!m_enabled) return NULL;
     return m_pending_change_results;
 }
 

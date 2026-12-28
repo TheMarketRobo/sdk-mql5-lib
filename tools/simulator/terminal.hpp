@@ -35,7 +35,7 @@ typedef int color;
 {
     std::fflush(stdout);
     std::fprintf(stderr, "the program stopped: %s\n", why.c_str());
-    std::exit(3);
+    std::_Exit(3);   // at once: what is left of the program is not taken down
 }
 
 //--- string -------------------------------------------------------------------------------------
@@ -67,6 +67,9 @@ inline std::string utf8(const std::u16string &u)
     }
     return s;
 }
+// The computer's own code page (CP_ACP) has one byte for a letter, and here the English ones only: another is lost.
+template <class Text> std::string in_own_page(const Text &letters)
+{ std::string s; for(auto c : letters) s += c & ~0x7F ? '?' : (char)c; return s; }
 class string   // its bytes are UTF-8; its length and its indexes count UTF-16 characters, as MetaTrader's do
 {
 public:
@@ -113,11 +116,15 @@ template <class T> int ArraySize(const MqlArray<T> &a) { return (int)a.v.size();
 template <class T> int ArrayResize(MqlArray<T> &a, long n, long = 0) { a.v.resize((size_t)n, unset<T>()); return (int)n; }
 template <class T, class V> int ArrayInitialize(MqlArray<T> &a, V value) { a.v.assign(a.v.size(), (T)value); return ArraySize(a); }
 template <class T> bool ArraySort(MqlArray<T> &a) { std::sort(a.v.begin(), a.v.end()); return true; }
+#ifdef __MQL4__
+enum { WHOLE_ARRAY = 0 };
+#else
 enum { WHOLE_ARRAY = -1 };
+#endif
 template <class A, class B> int ArrayCopy(MqlArray<A> &to, const MqlArray<B> &from, int start = 0, int at = 0, int n = WHOLE_ARRAY)
 {
     long count = std::max(0L, (long)from.v.size() - at);
-    if(n >= 0) count = std::min(count, (long)n);
+    if(n > WHOLE_ARRAY) count = std::min(count, (long)n);
     if(to.sized) count = std::max(0L, std::min(count, (long)to.v.size() - start));   // what does not fit is left out
     else if((long)to.v.size() < start + count) to.v.resize((size_t)(start + count), unset<A>());
     std::copy_n(from.v.begin() + at, count, to.v.begin() + start);
@@ -205,7 +212,7 @@ public:
 //--- constants (the numbers are this file's own) --------------------------------------------------
 enum {
     INVALID_HANDLE = -1, INIT_SUCCEEDED = 0, INIT_FAILED = 1, CHARTEVENT_CUSTOM = 1000,
-    TIME_DATE = 1, TIME_MINUTES = 2, TIME_SECONDS = 4, CP_UTF8 = 65001, FILE_READ = 1, FILE_WRITE = 2, FILE_TXT = 4,
+    TIME_DATE = 1, TIME_MINUTES = 2, TIME_SECONDS = 4, CP_ACP = 0, CP_UTF8 = 65001, FILE_READ = 1, FILE_WRITE = 2, FILE_TXT = 4,
     FILE_ANSI = 8, FILE_BIN = 16, DRAW_NONE = 0, CHART_WINDOWS_TOTAL = 600, INDICATOR_SHORTNAME,
     REASON_PROGRAM = 0, REASON_REMOVE, REASON_RECOMPILE, REASON_CHARTCHANGE, REASON_CHARTCLOSE,
     REASON_PARAMETERS, REASON_ACCOUNT, REASON_TEMPLATE, REASON_INITFAILED, REASON_CLOSE,
@@ -226,7 +233,7 @@ enum {
 };
 enum {
     MQL_PROGRAM_NAME = 300, MQL_PROGRAM_TYPE, MQL_PROGRAM_PATH, MQL_TRADE_ALLOWED, MQL_OPTIMIZATION, MQL_TESTER,
-    MQL_VISUAL_MODE, MQL_FRAME_MODE, MQL_FORWARD,
+    MQL_VISUAL_MODE, MQL_FRAME_MODE, MQL_FORWARD, MQL_DLLS_ALLOWED,
 };
 enum { PROGRAM_EXPERT = 2, PROGRAM_INDICATOR = 4 };
 enum {
@@ -277,7 +284,7 @@ struct Request
     int code = 0;          // the answer's code; 0: the program got none
 };
 struct NetHandle { Request request; Reply reply; long timeout = 30000; size_t read = 0; };   // one of wininet.dll's
-struct OpenFile { std::string name; size_t at; int flags; };
+struct OpenFile { std::string name; size_t at; int flags; bool utf8; };
 struct Remains { std::string name, bytes; };
 struct ChartEvent { int id; long number; double real; string text; };
 struct Terminal
@@ -295,13 +302,21 @@ struct Terminal
         part = (part + ms) % 1000;
         ticks += (ulong)ms;
         server_time += seconds; local_time += seconds; utc += seconds;
+        if(meanwhile) meanwhile();
     }
+    std::function<void()> meanwhile;    // what else happens as time passes, also while one of the program's calls runs
 
     //--- The program, and what it does
     bool indicator = false;             // else a robot
     long chart = 77;                    // ChartID()
+    bool dlls_allowed = true;           // "Allow DLL imports" in its properties. Off: MetaTrader 4 stops it at its first
+                                        // call of a DLL; MetaTrader 5 does not load it, if it imports one
     int timer = 0;                      // seconds between two calls of OnTimer(); 0: no timer
+    long stop_at = 0;                   // the right time at which the user takes the program off the chart while one of
+                                        // its handlers runs; 0: never
     ulong timer_at = 0;                 // when the next one is due, in `ticks`
+    int event_text = -1;                // the most characters of an event's text that arrive (MetaTrader's documents
+                                        // say 63); -1: all of it
     std::vector<std::string> alerts, journal;            // what Alert() showed and Print() wrote
     int last_error = 0;                 // GetLastError()
     std::map<std::string, std::string> files;            // by name; they outlive the program that wrote them
@@ -310,6 +325,7 @@ struct Terminal
     std::vector<Remains> remains;       // what a file held when it was deleted or emptied: neither overwrites the disk
     bool read_only = false;             // no file can be opened to write
     size_t disk_room = SIZE_MAX;        // how many bytes can still be written
+    bool keeps_files = false;           // another program on the computer has them open, and FileDelete() fails
     std::map<long, NetHandle> net;      // wininet.dll's open handles
     uint system_error = 0;              // and kernel32::GetLastError()
     int last_handle = 0;
@@ -366,31 +382,30 @@ inline int StringSplit(const string &s, ushort sep, MqlArray<string> &out)
     return (int)out.v.size();
 }
 inline string ShortToString(ushort c) { return string(utf8(std::u16string(1, (char16_t)c))); }
-// `n` counts the elements of the array: bytes, or UTF-16 characters. The text's closing 0 is one of them.
-template <class C> int StringToCharArray(const string &s, MqlArray<C> &a, int start = 0, int n = WHOLE_ARRAY, uint = 0)
+// `n` counts the elements of the array: bytes, or UTF-16 characters. The text's closing 0 is one of them; -1 is all.
+template <class C, class Text> int text_to_array(const Text &text, MqlArray<C> &a, int start, int n)
 {
-    const std::string bytes = s.ascii ? s.s : utf8(utf16(s.s));
+    if(n == 0) mql_stop("the reference does not say how much of a text a count of 0 is (WHOLE_ARRAY is 0 in MQL4)");
     MqlArray<C> all;
-    all.v.assign(bytes.begin(), bytes.end());
+    all.v.assign(text.begin(), text.end());
     all.v.push_back(0);
     return ArrayCopy(a, all, start, 0, n);
 }
-inline int StringToShortArray(const string &s, MqlArray<ushort> &a, int start = 0, int n = WHOLE_ARRAY)
-{
-    const std::u16string units = utf16(s.s);
-    MqlArray<ushort> all;
-    all.v.assign(units.begin(), units.end());
-    all.v.push_back(0);
-    return ArrayCopy(a, all, start, 0, n);
-}
+template <class C> int StringToCharArray(const string &s, MqlArray<C> &a, int start = 0, int n = -1, uint page = CP_ACP)
+{ return text_to_array(s.ascii ? s.s : page == CP_UTF8 ? utf8(utf16(s.s)) : in_own_page(utf16(s.s)), a, start, n); }
+inline int StringToShortArray(const string &s, MqlArray<ushort> &a, int start = 0, int n = -1)
+{ return text_to_array(utf16(s.s), a, start, n); }
 template <class C> size_t text_end(const MqlArray<C> &a, int from, int n)   // a text ends at its 0
 {
     size_t end = (size_t)from;
     while(end < a.v.size() && (n < 0 || end < (size_t)(from + n)) && a.v[end]) end++;
     return end;
 }
-template <class C> string CharArrayToString(const MqlArray<C> &a, int from = 0, int n = -1, uint = 0)
-{ return string(std::string(a.v.begin() + from, a.v.begin() + (long)text_end(a, from, n))); }
+template <class C> string CharArrayToString(const MqlArray<C> &a, int from = 0, int n = -1, uint page = CP_ACP)
+{
+    const std::string bytes(a.v.begin() + from, a.v.begin() + (long)text_end(a, from, n));
+    return string(page == CP_UTF8 ? bytes : in_own_page(bytes));
+}
 inline string ShortArrayToString(const MqlArray<ushort> &a, int from = 0, int n = -1)
 { return string(utf8(std::u16string(a.v.begin() + from, a.v.begin() + (long)text_end(a, from, n)))); }
 inline long StringToInteger(const string &s) { return std::strtol(s.s.c_str(), nullptr, 10); }
@@ -435,6 +450,7 @@ inline uint GetTickCount() { return (uint)terminal.ticks; }   // starts again at
 inline ulong GetTickCount64() { return terminal.ticks; }
 #endif
 inline void Sleep(int ms) { terminal.pass(terminal.indicator ? 1 : ms); }   // an indicator may not sleep, but its loop takes time
+inline bool IsStopped() { return terminal.stop_at && terminal.utc >= terminal.stop_at; }
 inline int GetLastError() { return terminal.last_error; }
 #ifdef __MQL5__
 enum { ACCOUNT_MARGIN_MODE = 150, ACCOUNT_CURRENCY_DIGITS, ACCOUNT_FIFO_CLOSE, ACCOUNT_HEDGE_ALLOWED };
@@ -457,7 +473,7 @@ inline string TerminalInfoString(int p) { return text_of(p, "terminal"); }
 inline int MQLInfoInteger(int p)
 {
     return p == MQL_PROGRAM_TYPE ? (terminal.indicator ? PROGRAM_INDICATOR : PROGRAM_EXPERT) :
-           p == MQL_TESTER ? terminal.in_tester : 0;
+           p == MQL_TESTER ? terminal.in_tester : p == MQL_DLLS_ALLOWED ? terminal.dlls_allowed : 0;
 }
 inline string MQLInfoString(int) { return "robot"; }
 inline int SymbolsTotal(bool) { return 1; }
@@ -471,7 +487,7 @@ inline bool EventSetTimer(int seconds)
 { terminal.timer = seconds; terminal.timer_at = terminal.ticks + (ulong)seconds * 1000; return true; }
 inline void EventKillTimer() { terminal.timer = 0; }
 inline bool EventChartCustom(long, int id, long number, double real, const string &text)
-{ terminal.events.push_back({CHARTEVENT_CUSTOM + id, number, real, text}); return true; }
+{ terminal.events.push_back({CHARTEVENT_CUSTOM + id, number, real, StringSubstr(text, 0, terminal.event_text)}); return true; }
 inline void ExpertRemove() { terminal.removed++; }
 inline long ChartID() { return terminal.chart; }
 inline void ChartRedraw(long = 0) {}
@@ -484,22 +500,22 @@ inline long ChartGetInteger(long, int, int = 0) { return 0; }
 
 //--- files: one folder, which every program of the terminal can read --------------------------------
 inline bool FileIsExist(const string &name, int = 0) { return terminal.files.count(name.s) > 0; }
+inline void leave_remains(const string &name) { if(FileIsExist(name)) terminal.remains.push_back({name.s, terminal.files[name.s]}); }
 inline bool FileDelete(const string &name, int = 0)
 {
-    if(!FileIsExist(name)) return false;
-    terminal.remains.push_back({name.s, terminal.files[name.s]});
+    if(terminal.keeps_files) return false;
+    leave_remains(name);
     return terminal.files.erase(name.s) > 0;
 }
-inline int FileOpen(const string &name, int flags, short = 0, uint = 0)
+inline int FileOpen(const string &name, int flags, short = 0, uint page = CP_ACP)
 {
     const bool reads = flags & FILE_READ, writes = flags & FILE_WRITE;
     if((!reads && !writes) || !(flags & FILE_TXT) == !(flags & FILE_BIN)) mql_stop("this way to open a file is not simulated");
     if(writes ? terminal.read_only : !FileIsExist(name)) { terminal.last_error = 5004; return INVALID_HANDLE; }
-    if(!reads) FileDelete(name);   // FILE_WRITE alone makes the file again, empty
+    if(!reads) { leave_remains(name); terminal.files[name.s].clear(); }   // FILE_WRITE alone makes the file again, empty
     // Where FILE_READ|FILE_WRITE begins the reference does not say. Here it is the end, so a program has to seek.
     const size_t at = reads && writes ? terminal.files[name.s].size() : 0;
-    terminal.files[name.s];
-    terminal.open_files[++terminal.last_handle] = OpenFile{name.s, at, flags};
+    terminal.open_files[++terminal.last_handle] = OpenFile{name.s, at, flags, page == CP_UTF8};
     return terminal.last_handle;
 }
 inline OpenFile &open_file(int handle, int flags = 0)
@@ -528,7 +544,8 @@ inline uint write_bytes(int handle, int kind, std::string bytes)
     file.at += bytes.size();
     return (uint)bytes.size();
 }
-inline uint FileWriteString(int handle, const string &text, int = -1) { return write_bytes(handle, FILE_TXT, text.s); }
+inline uint FileWriteString(int handle, const string &text, int = -1)   // in the file's code page
+{ return write_bytes(handle, FILE_TXT, open_file(handle).utf8 ? text.s : in_own_page(utf16(text.s))); }
 inline string FileReadString(int handle, int = -1)   // one line
 {
     OpenFile &file = open_file(handle, FILE_READ | FILE_TXT);
@@ -536,7 +553,7 @@ inline string FileReadString(int handle, int = -1)   // one line
     const size_t end = std::min(all.find("\r\n", file.at), all.size());
     const std::string line = all.substr(file.at, end - file.at);
     file.at = std::min(end + 2, all.size());
-    return line;
+    return file.utf8 ? line : in_own_page(line);
 }
 inline uint FileWriteArray(int handle, const MqlArray<uchar> &a, int start = 0, int n = WHOLE_ARRAY)
 {
@@ -614,8 +631,9 @@ inline NetHandle &net_handle(long handle)
 inline long open_handle(const NetHandle &from) { terminal.net[++terminal.last_handle] = from; return terminal.last_handle; }
 inline int InternetCloseHandle(long handle) { net_handle(handle); terminal.net.erase(handle); return 1; }
 typedef MqlArray<ushort> Text;
-inline long InternetOpenW(const Text &agent, int, const Text &, const Text &, uint)
+inline long InternetOpenW(const Text &agent, int, const Text &, const Text &, uint)   // the first call of every request
 {
+    if(!terminal.dlls_allowed) mql_stop("a DLL was called, and \"Allow DLL imports\" is off");
     NetHandle session;
     session.request.headers = "User-Agent: " + ShortArrayToString(agent).s + "\r\n";
     return open_handle(session);

@@ -8,7 +8,7 @@
 #   - the next load goes on in the session, also after a restart of the terminal;
 #   - the file that keeps it, its name, and what is left of it on the disk show no licence key and no token;
 #   - another key, another name and a changed byte open nothing: a new session starts;
-#   - a file of SDK 1.6.1 or older is used once and written over, and one that nobody will use is cleaned
+#   - a file of SDK 1.7.0 or older is used once and written over, and one that nobody will use is cleaned
 #     up, while one that another chart or product still needs stays as it is;
 #   - an indicator the server stopped stays stopped over a reload, whichever build noted it.
 #

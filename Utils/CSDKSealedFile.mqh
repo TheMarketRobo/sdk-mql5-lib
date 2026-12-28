@@ -8,8 +8,8 @@
 #property link      "https://themarketrobo.com"
 #property version   "1.00"
 
-#ifndef CSDK_SEALED_FILE_MQH
-#define CSDK_SEALED_FILE_MQH
+#ifndef TMKR_CSDK_SEALED_FILE_MQH
+#define TMKR_CSDK_SEALED_FILE_MQH
 
 //+------------------------------------------------------------------+
 //| A sealed file keeps one text. Only the secret it was written with |
@@ -148,7 +148,7 @@ void TMKRHmacSha256(const uchar &tmkr_key[], const uchar &tmkr_data[], uchar &tm
 //+------------------------------------------------------------------+
 void TMKRTextToBytes(const string tmkr_text, uchar &tmkr_bytes[])
 {
-    int tmkr_count = StringToCharArray(tmkr_text, tmkr_bytes, 0, WHOLE_ARRAY, CP_UTF8);
+    int tmkr_count = StringToCharArray(tmkr_text, tmkr_bytes, 0, -1, CP_UTF8);   // all of it; WHOLE_ARRAY is 0 in MQL4
     if(tmkr_count > 0 && tmkr_bytes[tmkr_count - 1] == 0)
         tmkr_count--;
     ArrayResize(tmkr_bytes, tmkr_count);

@@ -8,8 +8,8 @@
 #property link      "https://themarketrobo.com"
 #property version   "1.00"
 
-#ifndef CSDK_USER_ERRORS_MQH
-#define CSDK_USER_ERRORS_MQH
+#ifndef TMKR_CSDK_USER_ERRORS_MQH
+#define TMKR_CSDK_USER_ERRORS_MQH
 
 #include "CSDKLogger.mqh"
 #include "../TMR_Platform.mqh"
@@ -87,6 +87,14 @@ void TMKRUserErrorCodedWithDetails(string code, string short_msg, string technic
     Alert(line);
     Print(line);
     Print("[" + code + "] SDK Technical Detail: ", technical_detail);
+}
+
+// Shown to the user (Alert) AND logged, like the errors above, but it is none: it has no code.
+void TMKRUserNotice(string short_msg)
+{
+    string line = TMKR_USER_PREFIX + short_msg;
+    Alert(line);
+    Print(line);
 }
 
 // Warning to the Experts log (code-first). Respects the configured log level.
@@ -192,6 +200,18 @@ string GetCodeForHTTPStatus(int http_code)
     if(http_code == 429)                  return TMKR_ERR_3050;  // rate limited
     if(http_code >= 500)                  return TMKR_ERR_9001;  // server error
     return TMKR_ERR_9001;
+}
+
+//+------------------------------------------------------------------+
+//| How long something the SDK repeats has failed, for the journal:   |
+//| "in 180 seconds (4 tries). The last answer was HTTP 503."         |
+//+------------------------------------------------------------------+
+string TMKRTriedText(uint tmkr_seconds, uint tmkr_tries, int http_code)
+{
+    string tmkr_text = "in " + IntegerToString(tmkr_seconds) + " seconds (" + IntegerToString(tmkr_tries) +
+                       (tmkr_tries == 1 ? " try). " : " tries). ");
+    if(http_code > 0) return tmkr_text + "The last answer was HTTP " + IntegerToString(http_code) + ".";
+    return tmkr_text + "The last try got no answer.";
 }
 
 //+------------------------------------------------------------------+
@@ -336,8 +356,8 @@ bool TMKRRemoveIndicatorFromChart(string indicator_short_name)
 
     // Fallback: scan every subwindow to find and remove the indicator.
     // Handles chart-window indicators where ChartWindowFind may return -1.
-    // On MQL4, TMR_ChartWindowFind returns -1 and TMR_ChartIndicatorsTotal returns 0
-    // so this block is effectively a no-op.
+    // On MQL4 TMR_ChartWindowFind always returns -1, so this scan is the only way to find it. A
+    // terminal that does not let an indicator ask answers 0 indicators: then nothing is removed here.
     int total_windows = (int)TMR_ChartGetInteger(0, CHART_WINDOWS_TOTAL);
     for(int tmkr_w = 0; tmkr_w < total_windows; tmkr_w++)
     {

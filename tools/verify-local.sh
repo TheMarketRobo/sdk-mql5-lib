@@ -18,7 +18,14 @@
 #
 #   | CI job          | Local gate                                                      |
 #   |-----------------|-----------------------------------------------------------------|
-#   | sdk-tls-flags   | tools/gate-sdk-tls-flags.sh — THE SAME SCRIPT ci.yml runs.      |
+#   | sdk-tls-flags   | TWO steps, as ci.yml runs them, each THE SAME SCRIPT:           |
+#   |                 | tools/gate-sdk-tls-flags.sh, then                               |
+#   |                 | tools/test-session-lifecycle.sh (the SDK run through the life   |
+#   |                 | of a session, both dialects, in a simulated terminal against a  |
+#   |                 | test server). The second is a gate of its own here,             |
+#   |                 | session-lifecycle: NOTE where clang++ or python3 is missing.    |
+#   |                 | On the runner that is a failure. A second STEP, not a job: no   |
+#   |                 | new required context exists.                                    |
 #   | secret-defaults | TWO steps, as ci.yml runs them, each THE SAME SCRIPT:           |
 #   |                 | tools/gate-secret-defaults.sh, then tools/gate-licence-files.sh |
 #   |                 | (gap 17 B2: LICENSE matches tools/licence.sha256, the notice    |
@@ -61,18 +68,24 @@
 #   |                 | define is the only place it is written, the WinINet user agent  |
 #   |                 | and /robot/start's "sdk_version" read it; a started robot shows |
 #   |                 | MAGIC_NUMBER_IN_USE as a user error; the default log level is   |
-#   |                 | TMKR_LOG_ERROR. Structural, local-only, like final-stats.       |
+#   |                 | TMKR_LOG_ERROR; every macro and function of the headers has an  |
+#   |                 | SDK name. Structural, local-only, like final-stats.             |
 #   | deal-reporting  | tools/test-deal-reporting.sh (SDK v1.6.0): the trade report,    |
 #   |                 | run rather than read. tools/simulator/ translates the SDK to    |
 #   |                 | C++ and runs both dialects in a simulated terminal: without the |
 #   |                 | server's switch a heartbeat is v1.5.0's, byte for byte; with    |
 #   |                 | it, every deal is sent until the server acknowledges it.        |
 #   |                 | Local-only; NOTE where clang++ or python3 is missing.           |
-#   | session-state   | tools/test-session-state.sh (SDK v1.6.2): the session an        |
+#   | session-state   | tools/test-session-state.sh (SDK v1.7.1): the session an        |
 #   |                 | indicator keeps for its next load, run in the same simulator:   |
 #   |                 | the next load goes on in it, only its API key opens the file,   |
 #   |                 | and an older build's files are taken over. Local-only; NOTE     |
 #   |                 | where clang++ or python3 is missing.                            |
+#   | docs            | tools/test-docs.sh: README.md and docs/ say what the headers    |
+#   |                 | do: names and values, the TMR_SDK_DISABLED switch, every public |
+#   |                 | method in the reference, include paths, quoted messages, links, |
+#   |                 | and after which times the SDK tries again and gives up.         |
+#   |                 | Local-only.                                                     |
 #   | licence-redproof| tools/test-gate-licence-files.sh: breaks one thing at a time in |
 #   |                 | a scratch copy (each required file removed once, each rule      |
 #   |                 | broken once, the allowed exceptions in both directions) and     |
@@ -121,10 +134,11 @@ gate_gate0() {
 # ---------------------------------------------------------------------------
 # Gates 1-2 — mirror of ci.yml jobs sdk-tls-flags and secret-defaults. Each is THE SAME
 # SCRIPT the workflow runs, so this mirror cannot drift from CI by transcription.
-# secret-defaults has two steps in ci.yml, so both run here and BOTH always run: a red
-# first step must not hide the second's verdict.
+# Each job has two steps in ci.yml, so both run here and BOTH always run: a red first
+# step must not hide the second's verdict.
 # ---------------------------------------------------------------------------
-gate_sdk_tls_flags()   { bash "$ROOT/tools/gate-sdk-tls-flags.sh"; }
+gate_sdk_tls_flags()     { bash "$ROOT/tools/gate-sdk-tls-flags.sh"; }
+gate_session_lifecycle() { bash "$ROOT/tools/test-session-lifecycle.sh"; }
 gate_secret_defaults() {
   local rc=0
   bash "$ROOT/tools/gate-secret-defaults.sh" || rc=1
@@ -261,6 +275,11 @@ gate_deal_reporting() { bash "$ROOT/tools/test-deal-reporting.sh"; }
 gate_session_state() { bash "$ROOT/tools/test-session-state.sh"; }
 
 # ---------------------------------------------------------------------------
+# docs — the documents say what the headers do. LOCAL-ONLY.
+# ---------------------------------------------------------------------------
+gate_docs() { bash "$ROOT/tools/test-docs.sh"; }
+
+# ---------------------------------------------------------------------------
 # licence-redproof — the licence gate's own test: one break at a time. LOCAL-ONLY.
 # ---------------------------------------------------------------------------
 gate_licence_redproof() { bash "$ROOT/tools/test-gate-licence-files.sh"; }
@@ -292,6 +311,7 @@ run_gate() { # <display-name> <function>
 
 run_gate "gate0"            gate_gate0
 run_gate "sdk-tls-flags"    gate_sdk_tls_flags
+run_gate "session-lifecycle" gate_session_lifecycle
 run_gate "secret-defaults"  gate_secret_defaults
 run_gate "commitlint"       gate_commitlint
 run_gate "commit-msg-hook"  gate_commit_msg_hook
@@ -301,6 +321,7 @@ run_gate "final-stats"      gate_final_stats
 run_gate "sdk-identity"     gate_sdk_identity
 run_gate "deal-reporting"   gate_deal_reporting
 run_gate "session-state"    gate_session_state
+run_gate "docs"             gate_docs
 run_gate "licence-redproof" gate_licence_redproof
 
 printf '\n=== verify-local summary (required-checks mirror + local-only gates) ===\n%s' "$SUMMARY"

@@ -260,7 +260,7 @@ def translate(root, dialect, dll):
         elif "::" in head[:head.index("{")]:
             members |= pointers(head[:head.index("(")] + [";"], classes)
     refs = reference_parameters(items, classes)
-    out = {"enum": [], "type": [], "prototype": [], "decl": [], "function": []}
+    out = {"enum": [], "prototype": [], "type": [], "decl": [], "function": []}    # a type's methods call functions
     for kind, item in items:
         text = "".join(rewrite(item, classes, members, refs))
         if kind == "function":

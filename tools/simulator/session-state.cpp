@@ -52,6 +52,7 @@ static const std::string KEY = licence_key(), OTHER_KEY = licence_key();
 
 //--- the test server -----------------------------------------------------------------------------
 static const long LIFETIME = 300;   // of a token, in seconds
+static const long GRACE = 300;      // and how long after its end the server still lets it end a session, which SDK 1.7.0 uses
 static struct Server
 {
     std::vector<std::string> tokens;   // every one it gave out; the last one counts
@@ -152,20 +153,28 @@ static void expect_nothing_to_read(const std::string &when)
     }
 }
 
-//--- the files of SDK 1.6.1 and older: one line of text, under a name with the start of the key ------
+//--- the files of SDK 1.7.0 and older: one line of text, under a name with the start of the key ------
 static std::string old_name(const std::string &kind, long chart, const std::string &key)
 { return "TMR_" + kind + "_" + std::to_string(chart) + "_" + key.substr(0, 8) + ".dat"; }
-static void old_session(long chart, const std::string &key, long ends)   // of the server's newest token
+static void old_session(long chart, const std::string &key, long ends, const std::string &account = "")   // of the newest token
 {
     terminal.files[old_name("session", chart, key)] = std::to_string(server.starts) + "|" + std::to_string(LIFETIME) + "|" +
-                                                      std::to_string(ends) + "|" + key + "|" + server.tokens.back();
+                                                      std::to_string(ends) + "|" + key + "|" + server.tokens.back() + account;
 }
-static void old_session_of_this_chart()   // what an older build leaves when it is taken off to be loaded again
+static void old_session_of_this_chart(const std::string &account = "")   // left by an older build that is about to be loaded again
 {
     saved_session();
     terminal.files.clear();
     terminal.remains.clear();
-    old_session(terminal.chart, KEY, terminal.utc + LIFETIME - 5);
+    old_session(terminal.chart, KEY, terminal.utc + LIFETIME - 5, account);
+}
+static void expect_old_file_is_used_up(size_t size)
+{
+    expect(terminal.files.empty(), "the file is used once");
+    expect_nothing_to_read("after the first load");
+    bool written_over = false;
+    for(const Remains &r : terminal.remains) written_over |= r.name == old_name("session", 77, KEY) && r.bytes.size() == size;
+    expect(written_over, "the old file was written over, all of it, before it was deleted");
 }
 
 struct Case { const char *name; void (*run)(); };
@@ -322,16 +331,30 @@ CASE(an_indicator_that_is_removed_leaves_no_file)
     expect(terminal.files.empty(), "no file stays");
     expect(server.ends == 1, "and the session is over");
 }
-CASE(an_older_build_s_session_goes_on)
+CASE(an_older_build_s_session_makes_room_for_a_new_one)   // SDK 1.6.1 or older: nobody can tell whose account it is for
 {
     old_session_of_this_chart();
     const size_t size = terminal.files.begin()->second.size();
+    expect(!goes_on(), "a new session starts");
+    expect(server.ends == 1 && terminal.alerts.empty(), "the old one is over, and the customer notices nothing");
+    expect_old_file_is_used_up(size);
+}
+CASE(a_session_that_names_its_account_goes_on)   // SDK 1.7.0
+{
+    terminal.texts[ACCOUNT_SERVER] = "Сервер|実 1";   // the file has a | between two values
+    old_session_of_this_chart("|5551234|Сервер|実 1");
+    const size_t size = terminal.files.begin()->second.size();
     expect(goes_on(), "the session goes on");
-    expect(terminal.files.empty(), "the file is used once");
-    expect_nothing_to_read("after the first load");
-    bool written_over = false;
-    for(const Remains &r : terminal.remains) written_over |= r.name == old_name("session", 77, KEY) && r.bytes.size() == size;
-    expect(written_over, "the old file was written over, all of it, before it was deleted");
+    expect(server.ends == 0 && terminal.alerts.empty(), "the server and the customer notice nothing");
+    expect_old_file_is_used_up(size);
+}
+CASE(a_session_that_names_another_account_makes_room_for_a_new_one)
+{
+    old_session_of_this_chart("|7770001|account");
+    const size_t size = terminal.files.begin()->second.size();
+    expect(!goes_on(), "a new session starts");
+    expect(server.ends == 1, "the old one is over");
+    expect_old_file_is_used_up(size);
 }
 CASE(an_older_build_s_session_that_has_ended_is_cleaned_up)
 {
@@ -365,8 +388,8 @@ CASE(older_files_that_nobody_will_use_are_cleaned_up)
 {
     saved_session();
     terminal.files.clear();
-    old_session(88, KEY, terminal.utc - 1);         // left on another chart
-    old_session(77, OTHER_KEY, terminal.utc - 1);   // left by another product, or before the key was changed
+    old_session(88, KEY, terminal.utc - GRACE);                             // left on another chart
+    old_session(77, OTHER_KEY, terminal.utc - GRACE, "|5551234|account");   // by another product, or before the key was changed
     load();
     expect(terminal.files.empty(), "they are gone");
     expect_nothing_to_read("after the load");
@@ -376,7 +399,7 @@ CASE(older_files_that_are_still_in_use_stay_as_they_are)
     saved_session();
     terminal.files.clear();
     old_session(88, KEY, terminal.utc + 60);
-    old_session(77, OTHER_KEY, terminal.utc + 60);
+    old_session(77, OTHER_KEY, terminal.utc - GRACE + 1, "|5551234|account");
     terminal.files["TMR_session_notes.txt"] = "not a session";
     const auto before = terminal.files;
     load();

@@ -11,8 +11,8 @@
 #      Now no failure path deletes it, and a 409 changes only its sequence number.
 #   2. A session started before the first quote counts its trades (#39). TimeCurrent() is 0
 #      until the terminal has a quote, and collect_session_stats() counts nothing from a start
-#      of 0. The start is now worked out at the first quote from this computer's clock, and
-#      every call of collect_session_stats() settles it first.
+#      of 0. The start is now worked out at the first quote from the tick counter, which nobody
+#      sets, and every call of collect_session_stats() settles it first.
 #
 # The behavioural proof is the simulator (tools/simulator, a_change_is_made_once() with 409, 500
 # and 503), which tools/test-deal-reporting.sh runs.
@@ -142,12 +142,12 @@ check(set(deleters) <= set(allowed) and "CTMKR_HeartbeatManager::process_heartbe
       f"the waiting heartbeat is deleted only once a 200 confirmed it, or with the manager ({deleters})")
 
 print("2. a session started before the first quote counts its trades (#39)")
-pairs = re.findall(r"m_session_started_at\s*=\s*TimeCurrent\(\)\s*;\s*m_session_started_local\s*=\s*TimeLocal\(\)\s*;", sm)
+pairs = re.findall(r"m_session_started_at\s*=\s*TimeCurrent\(\)\s*;\s*m_session_started_tick\s*=\s*GetTickCount\(\)\s*;", sm)
 starts = re.findall(r"m_session_started_at\s*=\s*TimeCurrent\(\)", sm)
 check(len(starts) >= 2 and len(pairs) == len(starts),
-      f"every start keeps this computer's time beside the server's ({len(pairs)} of {len(starts)})")
+      f"every start keeps the tick counter beside the server's time ({len(pairs)} of {len(starts)})")
 for name in ("start_session", "resume_session"):
-    check(re.search(r"m_session_started_local\s*=\s*TimeLocal\(\)", body(sm, f"CTMKR_SessionManager::{name}")),
+    check(re.search(r"m_session_started_tick\s*=\s*GetTickCount\(\)", body(sm, f"CTMKR_SessionManager::{name}")),
           f"{name} keeps it")
 settle = body(sm, "CTMKR_SessionManager::settle_start_time")
 check(settle != "", "CTMKR_SessionManager::settle_start_time is defined")
@@ -155,9 +155,9 @@ check(re.search(r"if\s*\(\s*m_session_started_at\s*>\s*0\b[^)]*\)\s*return\s*;",
       "it leaves a start it already knows alone")
 check(re.search(r"(\w+)\s*=\s*TimeCurrent\(\)\s*;\s*if\s*\(\s*\1\s*<=\s*0\s*\)\s*return\s*;", settle) is not None,
       "it waits while the terminal has no quote")
-check(re.search(r"(\w+)\s*=\s*(\w+)\s*-\s*\(\s*TimeLocal\(\)\s*-\s*m_session_started_local\s*\)\s*;"
-                r"[\s\S]*?m_session_started_at\s*=\s*\1\s*;", settle) is not None,
-      "at the first quote the start is that quote's time less the time this computer says passed")
+check(re.search(r"(\w+)\s*=\s*TimeCurrent\(\)\s*;[\s\S]*?"
+                r"m_session_started_at\s*=\s*\1\s*-\s*TMR_SecondsSince\(\s*m_session_started_tick\s*\)\s*;", settle) is not None,
+      "at the first quote the start is that quote's time less the time the tick counter says passed")
 timer_settle = on_timer.find("session_manager.settle_start_time()")
 check(0 <= timer_settle < on_timer.find("build_heartbeat_payload"),
       "on_timer settles the start on every tick, before the heartbeat")
