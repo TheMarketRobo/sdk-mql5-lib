@@ -75,5 +75,5 @@ Indicators undergo non-destructive deinit/reinit on chart changes, timeframe cha
 - **The file** is `TMR_state_{chartId}_{id}.dat`, used once: `try_restore_session()` reads and deletes it. The kill file is `TMR_killed_{chartId}_{id}.dat`. `{id}` is `TMKRFileId(api_key)`.
 - **Every program of the terminal shares the folder of these files.** So session data goes there only through `TMKRSealedWrite()` / `TMKRSealedRead()` (`Utils/CSDKSealedFile.mqh`), and a file's name takes from the API key only its `TMKRFileId()`. The kill file holds the time it was written, nothing else.
 - **A file that does not open** (another API key, another name, a changed byte) is treated as no file: a new session starts.
-- **Files of SDK 1.6.1 and older:** `take_over_old_files()` runs before both files are looked for. It is the only code that knows their names and layout.
+- **Files of SDK 1.7.0 and older:** `take_over_old_files()` runs before both files are looked for. It is the only code that knows their names and layout.
 - `bash tools/test-session-state.sh` runs all of this in the simulated terminal, in both dialects.
