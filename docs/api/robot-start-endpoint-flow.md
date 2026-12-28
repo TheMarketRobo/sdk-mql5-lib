@@ -6,20 +6,19 @@ This document provides a comprehensive explanation of the `/start` endpoint flow
 ## Table of Contents
 1. [Robot Request Data Structure](#robot-request-data-structure)
 2. [Server Processing Flow](#server-processing-flow)
-3. [Database Operations](#database-operations)
-4. [Security and Authentication](#security-and-authentication)
-5. [Response Structure](#response-structure)
-6. [Error Scenarios](#error-scenarios)
-7. [Data Flow Diagrams](#data-flow-diagrams)
-8. [SDK Process for Robot](#sdk-process-for-robot)
+3. [Security and Authentication](#security-and-authentication)
+4. [Response Structure](#response-structure)
+5. [Error Scenarios](#error-scenarios)
+6. [Data Flow Diagrams](#data-flow-diagrams)
+7. [SDK Process for Robot](#sdk-process-for-robot)
 
 ## Robot Request Data Structure
 
 ### HTTP Request Format
 
-**Endpoint:** `POST {SDK_API_BASE_URL}/robot/start`  
+**Endpoint:** `POST {TMKR_API_BASE_URL}/robot/start`  
 (e.g. `POST https://api.themarketrobo.com/robot/start`)  
-**Content-Type:** `application/json`  
+**Content-Type:** `application/json` (the body is UTF-8)  
 **Authorization:** The SDK sends a special value (e.g. `api-key-start`) so the gateway accepts the request; the API key is sent in the request body.
 
 ### Request Body Structure
@@ -28,6 +27,7 @@ This document provides a comprehensive explanation of the `/start` endpoint flow
 {
   "api_key": "string (required)",
   "robot_version_uuid": "string (required)",
+  "sdk_version": "string (since SDK v1.5.0)",
   "magic_number": "integer (required)",
   "account_currency": "string (required, ISO 4217 format)",
   "initial_balance": "number (required)",
@@ -104,11 +104,11 @@ This document provides a comprehensive explanation of the `/start` endpoint flow
 - **`session_symbols`**: Array of trading symbols — **sent only for Expert Advisors**; Custom Indicators omit this field entirely (SDK does not send it for indicators)
 
 #### Static Fields (Account/Terminal Information)
-The SDK sends comprehensive static information about the trading account and terminal (see request body example for full key list): account login, name, server, company, trade mode, leverage, margin settings, terminal paths, build, language, MQL program name/type/path, etc.
+The SDK sends comprehensive static information about the trading account and terminal (see request body example for full key list): account login, name, server, company, trade mode, leverage, margin settings, terminal paths, build, language, MQL program name/type/path, etc. The names (`account_name`, `account_server`, `account_company`) can have letters of any language.
 
 **SDK behavior before sending start:**
 - The SDK may **wait for account data** to be available (e.g. up to 10 seconds) so `initial_balance` and `initial_equity` are non-zero when the terminal has received data; if timeout occurs, it proceeds with 0 values and logs a warning.
-- Static data is collected via `CDataCollectorService` (AccountInfo, TerminalInfo, MQLInfo); for Indicators, `expert_magic` in static_fields is set to 0.
+- Static data is collected via `CTMKR_DataCollectorService` (AccountInfo, TerminalInfo, MQLInfo); for Indicators, `expert_magic` in static_fields is set to 0.
 
 #### Session Symbols Array (Robots only)
 The SDK generates this array **only for Expert Advisors**. For Custom Indicators, the SDK omits `session_symbols` from the start payload. For EAs:
@@ -269,139 +269,71 @@ The JWT token contains the following claims that robots can decode locally:
 
 ## Error Scenarios
 
-### 1. Missing API Key (400)
-```json
-{
-  "type": "https://api.themarketrobo.com/problems/validation-error",
-  "title": "Validation Error",
-  "status": 400,
-  "detail": "API key is required in request body or header",
-  "instance": "/api/v1/robots/start",
-  "timestamp": "2024-01-15T10:30:00.000Z",
-  "request_id": "req_abc123def456",
-  "errors": [
-    {
-      "field": "/api_key",
-      "code": "REQUIRED",
-      "message": "API key is required"
-    }
-  ]
-}
-```
+Every refusal is a JSON problem document. The SDK reads `code`, `detail` and `context`, tells the customer the reason in an alert, and keeps the reason for your own code: `get_start_refusal()` and `get_start_refusal_code()` after `on_init()`.
 
-### 2. Invalid API Key - Not Found (403)
+| Status | `error_code` | `code` | `get_start_refusal()` |
+|---|---|---|---|
+| 403 | `INVALID_API_KEY` | `TMKR-2001` | `TMKR_START_KEY_NOT_RECOGNIZED` |
+| 403 | `LICENSE_EXPIRED` (also a license that has not started yet) | `TMKR-2005` | `TMKR_START_LICENSE_EXPIRED` |
+| 403 | `LICENSE_INACTIVE` | `TMKR-2006` | `TMKR_START_LICENSE_INACTIVE` |
+| 403 | `ROBOT_VERSION_MISMATCH` | `TMKR-2008` | `TMKR_START_VERSION_NOT_COVERED` |
+| 403 | `SUBMISSION_NOT_TESTABLE` (test licenses) | `TMKR-2009` | `TMKR_START_SUBMISSION_NOT_TESTABLE` |
+| 409 | `MAX_SESSIONS_EXCEEDED` | `TMKR-4004` | `TMKR_START_MAX_SESSIONS` |
+| 429 | `RATE_LIMIT_EXCEEDED` | `TMKR-3050` | `TMKR_START_RATE_LIMITED` |
+| 400 | `VALIDATION_ERROR` | `TMKR-4008` | `TMKR_START_REQUEST_REJECTED` |
+| 5xx | `INTERNAL_ERROR` and others | `TMKR-9001` and others | `TMKR_START_SERVER_ERROR` |
+| No answer | – | `TMKR-3020` | `TMKR_START_NO_CONNECTION` |
+
+### API Key Not Recognized (403)
 ```json
 {
-  "type": "https://api.themarketrobo.com/problems/authentication-error",
-  "title": "Authentication Failed",
+  "type": "https://themarketrobo.com/problems/TMKR-2001",
+  "title": "Invalid API Key",
   "status": 403,
-  "detail": "API key not found in system",
-  "instance": "/api/v1/robots/start",
+  "detail": "API key not found",
+  "instance": "/robot/start",
   "timestamp": "2024-01-20T15:45:00.000Z",
   "request_id": "req_abc123def456",
-  "auth_error_code": "API_KEY_NOT_FOUND"
+  "error_code": "INVALID_API_KEY",
+  "code": "TMKR-2001"
 }
 ```
 
-### 3. License Expired (403)
+### Session Limit Reached (409)
 ```json
 {
-  "type": "https://api.themarketrobo.com/problems/authentication-error",
-  "title": "Authentication Failed",
-  "status": 403,
-  "detail": "Your license has expired",
-  "instance": "/api/v1/robots/start",
-  "timestamp": "2024-01-20T15:45:00.000Z",
-  "request_id": "req_abc123def456",
-  "auth_error_code": "LICENSE_EXPIRED",
-  "license_context": {
-    "license_id": "12345",
-    "license_status": "expired",
-    "expires_at": "2024-01-15T10:30:00Z"
-  }
-}
-```
-
-### 4. License Inactive (403)
-```json
-{
-  "type": "https://api.themarketrobo.com/problems/authentication-error",
-  "title": "Authentication Failed",
-  "status": 403,
-  "detail": "License is deactivated",
-  "instance": "/api/v1/robots/start",
-  "timestamp": "2024-01-20T15:45:00.000Z",
-  "request_id": "req_abc123def456",
-  "auth_error_code": "LICENSE_INACTIVE"
-}
-```
-
-### 5. Session Limit Exceeded (409)
-```json
-{
-  "type": "https://api.themarketrobo.com/problems/session-error",
-  "title": "Session Error",
+  "type": "https://themarketrobo.com/problems/TMKR-4004",
+  "title": "Maximum Sessions Exceeded",
   "status": 409,
-  "detail": "Maximum concurrent sessions exceeded for your plan",
-  "instance": "/api/v1/robots/start",
+  "detail": "Maximum concurrent sessions (3) reached",
+  "instance": "/robot/start",
   "timestamp": "2024-01-20T15:45:00.000Z",
   "request_id": "req_abc123def456",
-  "session_error_code": "MAX_SESSIONS_EXCEEDED",
-  "session_context": {
-    "current_active_sessions": 3,
-    "max_allowed_sessions": 3,
-    "plan_name": "Professional",
-    "active_session_ids": [12340, 12341, 12342]
+  "error_code": "MAX_SESSIONS_EXCEEDED",
+  "code": "TMKR-4004",
+  "context": {
+    "active_sessions": 3,
+    "max_sessions": 3
   }
 }
 ```
+This is the one refusal the SDK waits for: see [All Sessions in Use](#all-sessions-in-use).
 
-### 6. Missing Required Fields (400)
+### Too Many Starts (429)
 ```json
 {
-  "type": "https://api.themarketrobo.com/problems/validation-error",
-  "title": "Validation Error",
-  "status": 400,
-  "detail": "Required fields missing from request",
-  "instance": "/api/v1/robots/start",
-  "timestamp": "2024-01-15T10:30:00.000Z",
+  "type": "https://themarketrobo.com/problems/TMKR-3050",
+  "title": "Rate Limit Exceeded",
+  "status": 429,
+  "detail": "Too many session starts. Try again shortly.",
+  "instance": "/robot/start",
+  "timestamp": "2024-01-20T15:45:00.000Z",
   "request_id": "req_abc123def456",
-  "errors": [
-    {
-      "field": "/robot_version_uuid",
-      "code": "REQUIRED",
-      "message": "Robot version UUID is required"
-    },
-    {
-      "field": "/magic_number",
-      "code": "REQUIRED",
-      "message": "Magic number is required"
-    }
-  ]
-}
-```
-
-### 7. Invalid Robot Version (400)
-```json
-{
-  "type": "https://api.themarketrobo.com/problems/validation-error",
-  "title": "Validation Error",
-  "status": 400,
-  "detail": "Robot version not supported",
-  "instance": "/api/v1/robots/start",
-  "timestamp": "2024-01-15T10:30:00.000Z",
-  "request_id": "req_abc123def456",
-  "errors": [
-    {
-      "field": "/robot_version_uuid",
-      "code": "INVALID_VERSION",
-      "message": "Robot version not supported",
-      "details": {
-        "provided_version": "1.0.0",
-        "minimum_version": "2.0.0"
-      }
-    }
-  ]
+  "error_code": "RATE_LIMIT_EXCEEDED",
+  "code": "TMKR-3050",
+  "context": {
+    "retry_after": 42
+  }
 }
 ```
 
@@ -515,20 +447,20 @@ The SDK acts as middleware between Server and Robot:
    For EAs: iterate Market Watch symbols, collect specifications, set `active_to_trade` by watchlist. For Indicators: omit `session_symbols` entirely.
 
 5. **Server Communication**  
-   Build JSON payload (api_key, robot_version_uuid, [magic_number and session_symbols for EAs only], account_currency, initial_balance, initial_equity, static_fields). Send POST to **`/robot/start`** (relative to `SDK_API_BASE_URL`). Store JWT, session_id (parsed as string or number), expires_in.
+   Build JSON payload (api_key, robot_version_uuid, sdk_version, [magic_number and session_symbols for EAs only], account_currency, initial_balance, initial_equity, static_fields). Send POST to **`/robot/start`** (relative to `TMKR_API_BASE_URL`). Store JWT, session_id (parsed as string or number), expires_in.
 
 ### Success Handling
 
 **Configuration Validation Against Server Response (Robots only):**  
 For Custom Indicators the SDK does not validate `robot_config`; session is marked active immediately. For Expert Advisors:
 1. Parse `robot_config` from response; if missing, SDK marks session active with a warning.
-2. If present, call `validate_initial_config(server_config)` (schema completeness check).
-3. If validation fails, session is not marked active (no heartbeats sent).
+2. If present, hand it to the robot's `IRobotConfig` (`update_from_json()`).
+3. If the robot cannot use it (`update_from_json()` returns `false`), the SDK ends the session at the server at once, so that it does not count for the license, and refuses the start (`TMKR-9010`, `TMKR_START_CONFIG_INVALID`). No heartbeat is sent.
 4. If validation passes or config absent, mark session active and process any `robot_config_change_request` and `session_symbols_change_request`.
 
 **Authentication and Session Management:**
 - Store JWT token and session ID in memory
-- Decode JWT payload locally to extract expiration time
+- Decode JWT payload locally to learn how long the token lives
 - Initialize heartbeat timer with server requirements
 - Set up configuration change monitoring
 - Prepare heartbeat data persistence mechanism
@@ -540,19 +472,24 @@ For Custom Indicators the SDK does not validate `robot_config`; session is marke
 
 ### Error Handling
 
-**Server-Side Errors:**
-- **API Key Issues**: Guide user to check API key format and validity
-- **Session Limit**: Display list of active sessions and guide user to stop one
-- **License Expired**: Direct user to renewal portal with specific expiration date
-- **Version Incompatible**: Show minimum required version and update instructions
+When the start fails, the SDK shows one alert that says why, and the product leaves the chart. For example:
 
-**Configuration Validation Errors:**
-- **Missing Configuration Fields**: Server config doesn't contain all fields from developer's config object
-  - Show specific field names that are missing
-  - Guide developer to check server-side robot configuration
-- **Invalid Configuration Values**: Server values fail developer's validation methods
-  - Report which fields failed validation and why
-  - Use developer's validation methods to provide specific error messages
+- **API key not recognized**: `API key not recognized. Check that the key in this product's settings matches the one in your account.`
+- **License expired, or not started yet**: `Your license has expired or has not started yet. Check its dates in your account.`
+- **Another version of the product**: `This version of the product is not covered by your license. Use the version your license covers.`
+- **No connection**: `Could not connect to TheMarketRobo service. Please check your internet connection and try again.`
+- **The server's settings cannot be used**: `The product's settings from the server could not be applied. Please contact support.`
+
+### All Sessions in Use
+
+A session that lost its connection stays open at the server for a while, and it counts for the license until the server ends it. So a product that was started again after a crash can find no session free. The SDK waits for one:
+
+1. The alert says how many sessions are in use, and that the product tries again every 60 seconds for 7 minutes. An Indicator shows it after about ten seconds, a Robot at once
+2. A Robot waits inside `on_init()`, so its `OnTick()` does not run yet. An Indicator's `on_init()` returns `INIT_SUCCEEDED` at once: it draws, and it starts from its timer
+3. When a session is free, the product starts, and the journal says so: `SDK Info: A session became free after <N> seconds. The product has started.`
+4. After 7 minutes the product leaves the chart. A refusal with another reason ends the wait at once; a lost connection, a server error or a rate limit does not
+
+While it waits, `get_start_refusal()` is `TMKR_START_MAX_SESSIONS`.
 
 ## Monitoring and Logging
 

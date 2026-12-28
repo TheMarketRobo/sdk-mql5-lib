@@ -4,31 +4,39 @@
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-#ifndef CSDK_CONSTANTS_MQH
-#define CSDK_CONSTANTS_MQH
+#ifndef TMKR_CSDK_CONSTANTS_MQH
+#define TMKR_CSDK_CONSTANTS_MQH
 
 //+------------------------------------------------------------------+
 //| SDK Master Toggle                                                  |
 //|                                                                    |
-//| Define SDK_ENABLED to activate all SDK functionality:              |
+//| The SDK is on. To build one program without it, define             |
+//| TMR_SDK_DISABLED in that program, before it includes the SDK:      |
+//|                                                                    |
+//|   #define TMR_SDK_DISABLED                                         |
+//|   #include <themarketrobo/TheMarketRobo_SDK.mqh>                   |
+//|                                                                    |
+//| Leave this file as it is. TMKR_SDK_ENABLED, below, is made from    |
+//| that define: a program can read it (#ifdef TMKR_SDK_ENABLED), and  |
+//| never defines or removes it.                                       |
+//|                                                                    |
+//| With the SDK a program has:                                        |
 //|   - Session management (start / heartbeat / end)                   |
 //|   - JWT authentication and token refresh                           |
 //|   - Remote configuration and symbol change handling                |
 //|   - Data collection and telemetry                                  |
-//|   - DLL imports (kernel32.dll, wininet.dll — indicators only)      |
+//|   - DLL imports (kernel32.dll, wininet.dll). Only an indicator     |
+//|     calls them; an Expert Advisor leaves them out with             |
+//|     TMKR_NO_WININET                                                |
 //|                                                                    |
-//| Comment out or #undef SDK_ENABLED to run the robot or indicator    |
-//| in standalone mode with ZERO SDK overhead:                         |
+//| Without it (standalone mode):                                      |
 //|   - No network calls, no DLL imports, no session management        |
 //|   - All SDK lifecycle methods become safe no-ops                   |
 //|   - on_init() returns INIT_SUCCEEDED immediately                   |
 //|   - Your trading/indicator logic runs normally without the SDK     |
-//|                                                                    |
-//| To disable the SDK for a single file (e.g. one indicator), define  |
-//| TMR_SDK_DISABLED before including the SDK in that file.            |
-//|                                                                    |
-//| Security: When disabled, the compiled binary contains no SDK       |
-//| code, no DLL references, and no API URLs — nothing to decompile.   |
+//|   - The compiled program has no API address and no DLL reference   |
+//|     of the SDK: this is decided when it is compiled, not when it   |
+//|     runs                                                           |
 //+------------------------------------------------------------------+
 #ifndef TMR_SDK_DISABLED
 #define TMKR_SDK_ENABLED
@@ -37,6 +45,60 @@
 //+------------------------------------------------------------------+
 //| SDK Version                                                       |
 //+------------------------------------------------------------------+
+// v1.7.0 (2026-12-26) — a product stays through a short loss of the
+//   connection, and says why when it leaves. A compiled program keeps the SDK
+//   it was built with, so compile your product again to get this. Your own
+//   code needs no change.
+//   The connection:
+//   - A heartbeat that fails is sent again one interval later, and the product
+//     trades or draws on. It leaves the chart when no heartbeat has succeeded
+//     for three intervals: 3 minutes with the usual 60 seconds, or as many as
+//     set_max_heartbeat_failure_intervals() says. The alert and the journal
+//     then say that the connection was lost.
+//   - A token refresh that gets no answer, or meets a fault of the server, is
+//     asked again every 30 seconds, until 5 minutes after the token's end. When
+//     the server refuses it, the product leaves at once, and the journal has
+//     the server's reason.
+//   - When all sessions of a licence are in use, a product that starts waits up
+//     to 7 minutes for a free one and says so: a robot inside on_init(), an
+//     indicator while it draws.
+//   - on_termination_requested() is called only when the platform asks the
+//     product to stop, and terminate("<text>") always takes the product off the
+//     chart, with your text in the alert and in the journal.
+//   - Two products on one chart do not react to each other's end. A product
+//     that cannot use the settings from the server ends its session at once.
+//   Clocks:
+//   - Heartbeats, token refreshes and waits are counted with the terminal's
+//     tick counter. Summer time, a wrong time zone or a clock that somebody
+//     sets does not change them. A clock that is more than a minute off is
+//     named in the journal, once.
+//   - An indicator goes on in its session after a change of timeframe or
+//     symbol, in every time zone. One that is loaded again and cannot go on
+//     ends its old session first, so it holds one place of the licence, not
+//     two.
+//   Accounts, names and answers:
+//   - An indicator's session belongs to one trading account. After a login to
+//     another account the session ends, and one for the new account starts.
+//   - The names of the account, of its server and of a symbol arrive whole in
+//     any language.
+//   - The answer to a config change has values with their types: a number is a
+//     number, a switch is true or false. A robot that takes no config changes
+//     refuses each one, and the customer reads why.
+//   The headers and the documents:
+//   - Every macro, and every function but four, has a name of the SDK's own,
+//     so it cannot meet one of yours. The Fire_*_Event() functions are
+//     TMKRFire*Event(), and the names of before still work;
+//     IsNonDestructiveDeinit() is TMKRIsNonDestructiveDeinit(). The four are
+//     GetUserFriendlyErrorMessage(), GetUserFriendlyHTTPMessage(),
+//     GetCodeForMqlError() and GetCodeForHTTPStatus().
+//   - The SDK_ names of constants, events and enums that the documents used
+//     compile now (TMKR_Compat.mqh).
+//   - On MetaTrader 4 an indicator without "Allow DLL imports" names that
+//     setting (TMKR-3010), and MetaTrader 5 does not start one. Any other
+//     request of an indicator that fails is TMKR-3011.
+//   - The documents say what the headers do, and tools/test-docs.sh compares
+//     them. The switch for a build without the SDK is TMR_SDK_DISABLED.
+//   Additive on the wire: MIN_REQUIRED_SDK_VERSION unchanged.
 // v1.6.1 (2026-12-24) — the licence texts say what the counsel review of
 //   24 December asked for. Comments and documents only: no code line changed
 //   but this define.
@@ -305,14 +367,14 @@
 //   Required minimum version for products that must run in MT4/MT5
 //   Strategy Tester. Older SDKs don't have TMR_IsInTester() or the
 //   init_common tester gate.
-#define TMKR_SDK_VERSION "1.6.1"
+#define TMKR_SDK_VERSION "1.7.0"
 #define TMKR_UUID_LENGTH 36  // Standard UUID format: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
 //+------------------------------------------------------------------+
 //| API Configuration                                                 |
 //+------------------------------------------------------------------+
 /**
- * SDK_API_BASE_URL
+ * TMKR_API_BASE_URL
  * 
  * The base URL for TheMarketRobo API. This is a hardcoded SDK constant
  * and is NOT configurable by the robot programmer or customer.
@@ -351,6 +413,11 @@
 #define TMKR_DEFAULT_TOKEN_REFRESH_THRESHOLD 60
 
 /**
+ * How long a token lives, in seconds, when neither the token nor the answer that brought it says so.
+ */
+#define TMKR_DEFAULT_TOKEN_LIFETIME_SECONDS 300
+
+/**
  * Minimum spacing between token-refresh ATTEMPTS in seconds.
  * should_refresh_token() is polled on every 1-second timer tick; without a
  * cooldown a refresh that fails while the token is inside the refresh window
@@ -358,6 +425,35 @@
  * cooldown, so this only paces retries after a FAILED or in-flight refresh.
  */
 #define TMKR_TOKEN_REFRESH_RETRY_SECONDS 30
+
+/**
+ * How long after its expiry the server still takes a token that asks for a new one, in seconds.
+ * A refresh that fails is tried again until then: see CTMKR_SessionManager::refresh_failed().
+ */
+#define TMKR_TOKEN_REFRESH_GRACE_SECONDS 300
+
+/**
+ * How far this computer's clock (GMT) can be from the server's before the journal says so, in seconds.
+ * No session depends on it: the SDK measures time with GetTickCount(). The customer's trading can.
+ */
+#define TMKR_CLOCK_TOLERANCE_SECONDS 60
+
+/**
+ * A start the server refuses because the license already has all its sessions (TMKR-4004) is tried again
+ * every TMKR_START_RETRY_SECONDS, for the last time TMKR_START_WAIT_SECONDS after the first try. The
+ * session in the way can be the product's own last one: when the terminal restarts without ending it,
+ * the server does so by itself within that time. See CTMKR_Context::start().
+ */
+#define TMKR_START_RETRY_SECONDS 60
+#define TMKR_START_WAIT_SECONDS 420
+
+/**
+ * When the symbol or the timeframe of the chart changes, or an input, the terminal loads a new copy of an
+ * indicator. MetaTrader 5 does not say whether it unloads the old copy before that or after it. For this
+ * many seconds the new copy looks for the session that the old one saves, before it tells the customer
+ * that it waits for a free session: the one that is open can be its own.
+ */
+#define TMKR_RELOAD_SECONDS 10
 
 /**
  * Default heartbeat interval in seconds.
@@ -372,10 +468,10 @@
 #define TMKR_MAX_HEARTBEAT_INTERVAL 300
 
 /**
- * Default number of heartbeat intervals to allow failed before removing the product.
- * If connectivity is lost, after this many consecutive heartbeat failures the product
- * (EA or indicator) is removed from the chart. Example: interval=60s, default=3
- * -> remove after 3*60 = 180 seconds of continued failure.
+ * Default number of heartbeat intervals without a success before the product (EA or indicator) is
+ * removed from the chart. It is time that counts, from the first heartbeat that failed, and the
+ * heartbeats go on at their interval meanwhile. Example: interval=60s, default=3 -> removed when none
+ * has succeeded for 3*60 = 180 seconds.
  */
 #define TMKR_DEFAULT_MAX_HEARTBEAT_FAILURE_INTERVALS 3
 
@@ -407,6 +503,7 @@
 #define TMKR_ERROR_SYMBOL_NOT_FOUND      "SYMBOL_NOT_FOUND"
 #define TMKR_ERROR_SYMBOL_UNAVAILABLE    "SYMBOL_UNAVAILABLE"
 #define TMKR_ERROR_TRADING_DISABLED      "TRADING_DISABLED"
+#define TMKR_ERROR_SYMBOL_NOT_TRADED     "SYMBOL_NOT_TRADED"
 
 //+------------------------------------------------------------------+
 //| Change Result Status Values                                       |

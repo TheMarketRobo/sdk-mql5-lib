@@ -4,8 +4,8 @@
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-#ifndef CSESSION_MANAGER_MQH
-#define CSESSION_MANAGER_MQH
+#ifndef TMKR_CSESSION_MANAGER_MQH
+#define TMKR_CSESSION_MANAGER_MQH
 
 #include <Object.mqh>
 #include "../Models/CFinalStats.mqh"
@@ -28,7 +28,8 @@ private:
     long m_magic_number;
     bool m_is_active;
     datetime m_session_started_at;    // server time the session began here; 0 = not yet
-    datetime m_session_started_local; // this computer's time then: the start before a first quote
+    uint m_session_started_tick;      // GetTickCount() then: the start before a first quote
+    string m_account;                 // the trading account it is for, as account_now() names one
     CTMKR_Context* m_context;
 
     // Why the last start_session() did not start a session (see ENUM_TMKR_START_REFUSAL)
@@ -41,9 +42,19 @@ private:
     long   m_start_retry_after;
     bool   m_start_demo_only;         // context carried allowed_trade_modes (demo-only licence)
 
+    // A row of token refreshes that brought no new token
+    uint   m_failed_refreshes;        // how many so far; 0 since the last new token
+    uint   m_refresh_failing_since;   // GetTickCount() at the first of them
+    int    m_refresh_seconds_allowed; // how long from then on the server still takes the token
+    string m_refresh_trouble;         // the same in words, for the reason a session ends; "" when 0
+
     void set_start_refusal(ENUM_TMKR_START_REFUSAL tmkr_reason, string tmkr_code, string tmkr_detail, int http_status);
     void record_start_refusal(int http_status, CTMKR_JAVal* body);
     void show_start_warnings(CTMKR_JAVal* body);
+    string text_at(CTMKR_JAVal* body, string tmkr_key) const;
+    bool   refresh_can_succeed(int http_status, string tmkr_problem) const;
+    void   refresh_failed(int http_status, string tmkr_message, string tmkr_body);
+    bool   post_end(string tmkr_token, ENUM_TMKR_END_REASON tmkr_reason, CTMKR_FinalStats* final_stats, string &tmkr_message);
 
 public:
     CTMKR_SessionManager(string api_key, string robot_version_uuid, long magic_number, CTMKR_Context* context);
@@ -52,7 +63,9 @@ public:
     bool start_session();
     bool resume_session(ulong session_id);
     bool end_session(ENUM_TMKR_END_REASON tmkr_reason, CTMKR_FinalStats* final_stats);
+    void end_saved_session(string tmkr_token, long tmkr_expiration, string tmkr_why);
     bool refresh_token();
+    string get_refresh_trouble() const;
     
     bool is_session_active() const;
     ulong get_session_id() const;
@@ -60,6 +73,8 @@ public:
     long get_magic_number() const;
     datetime get_session_started_at() const;
     void settle_start_time();
+    string get_account() const;
+    string account_now() const;
 
     // Typed start refusal — valid after start_session() returns
     ENUM_TMKR_START_REFUSAL get_start_refusal() const;
@@ -82,7 +97,8 @@ CTMKR_SessionManager::CTMKR_SessionManager(string api_key, string robot_version_
     m_session_id = 0;
     m_is_active = false;
     m_session_started_at = 0;
-    m_session_started_local = 0;
+    m_session_started_tick = 0;
+    m_account = "";
     m_context = context;
     m_start_refusal = TMKR_START_NOT_ATTEMPTED;
     m_start_refusal_code = "";
@@ -92,6 +108,10 @@ CTMKR_SessionManager::CTMKR_SessionManager(string api_key, string robot_version_
     m_start_max_sessions = -1;
     m_start_retry_after = -1;
     m_start_demo_only = false;
+    m_failed_refreshes = 0;
+    m_refresh_failing_since = 0;
+    m_refresh_seconds_allowed = 0;
+    m_refresh_trouble = "";
 }
 
 //+------------------------------------------------------------------+
@@ -144,18 +164,26 @@ datetime CTMKR_SessionManager::get_session_started_at() const
 //+------------------------------------------------------------------+
 //| Work out the server time a session began before the terminal had  |
 //| its first quote (TimeCurrent() was still 0): at the first quote,  |
-//| that time less what this computer's clock says has passed since. |
+//| that time less what the tick counter says has passed since.      |
 //| final_stats counts the session's trades from it, and from 0 it    |
 //| counted none (sdk-mql5-lib #39).                                  |
 //+------------------------------------------------------------------+
 void CTMKR_SessionManager::settle_start_time()
 {
-    if(m_session_started_at > 0 || m_session_started_local <= 0) return;
+    if(m_session_started_at > 0 || !m_is_active) return;
     datetime tmkr_now = TimeCurrent();
     if(tmkr_now <= 0) return;   // still no quote: try again on the next timer
-    datetime tmkr_started = tmkr_now - (TimeLocal() - m_session_started_local);
-    if(tmkr_started > tmkr_now) tmkr_started = tmkr_now;   // the local clock went back
-    m_session_started_at = tmkr_started;
+    m_session_started_at = tmkr_now - TMR_SecondsSince(m_session_started_tick);
+}
+
+//+------------------------------------------------------------------+
+//| The trading account the session is for, and the one the terminal  |
+//| is on now: "login|server". Two servers can use the same number.   |
+//+------------------------------------------------------------------+
+string CTMKR_SessionManager::get_account() const { return m_account; }
+string CTMKR_SessionManager::account_now() const
+{
+    return IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) + "|" + AccountInfoString(ACCOUNT_SERVER);
 }
 
 //+------------------------------------------------------------------+
@@ -182,6 +210,17 @@ void CTMKR_SessionManager::set_start_refusal(ENUM_TMKR_START_REFUSAL tmkr_reason
     m_start_refusal_code = tmkr_code;
     m_start_refusal_detail = tmkr_detail;
     m_start_http_status = http_status;
+}
+
+//+------------------------------------------------------------------+
+//| A text of an answer's body; "" when the body does not have it     |
+//+------------------------------------------------------------------+
+string CTMKR_SessionManager::text_at(CTMKR_JAVal* body, string tmkr_key) const
+{
+    if(CheckPointer(body) == POINTER_INVALID) return "";
+    CTMKR_JAVal* tmkr_node = body[tmkr_key];
+    if(CheckPointer(tmkr_node) == POINTER_INVALID) return "";
+    return tmkr_node.get_string();
 }
 
 //+------------------------------------------------------------------+
@@ -309,7 +348,8 @@ bool CTMKR_SessionManager::resume_session(ulong session_id)
     // Only an indicator resumes, after a non-destructive reinit. Its final stats count no
     // trades, so the one stat this affects is the duration, which runs from the resume.
     m_session_started_at = TimeCurrent();
-    m_session_started_local = TimeLocal();
+    m_session_started_tick = GetTickCount();
+    m_account = account_now();   // the caller has compared it
     m_context.heartbeat_manager.set_session_id(session_id);
     m_context.heartbeat_manager.request_immediate_heartbeat();
     if(SDKShouldLogInfo()) Print("SDK Info: Resumed existing session. Session ID: ", m_session_id);
@@ -385,6 +425,7 @@ bool CTMKR_SessionManager::start_session()
 
     // Indicators pass 0 for magic_number in static_fields; robots pass the real value
     long magic_for_static = is_indicator ? 0 : m_magic_number;
+    m_account = account_now();   // which the static fields name
     payload.Add("static_fields", m_context.data_collector.get_static_fields(magic_for_static));
     
     // Robots collect and send session symbols; indicators skip this entirely
@@ -448,9 +489,9 @@ bool CTMKR_SessionManager::start_session()
 
     // The session's trades are counted from here when it ends (final_stats, server time).
     // Before the terminal's first quote TimeCurrent() is 0: settle_start_time() works the
-    // start out at that quote from this computer's clock (sdk-mql5-lib #39).
+    // start out at that quote from the tick counter (sdk-mql5-lib #39).
     m_session_started_at = TimeCurrent();
-    m_session_started_local = TimeLocal();
+    m_session_started_tick = GetTickCount();
 
     // Server returns session_id as string, need to parse it
     CTMKR_JAVal* session_id_node = body["session_id"];
@@ -502,10 +543,14 @@ bool CTMKR_SessionManager::start_session()
         }
         else
         {
-            Print("SDK Error: Initial configuration from server failed validation. Session NOT active - heartbeats will NOT be sent!");
-            m_is_active = false;
+            Print("SDK Error: Initial configuration from server failed validation. The session ends before its first heartbeat.");
             set_start_refusal(TMKR_START_CONFIG_INVALID, TMKR_ERR_9010,
                               "Initial configuration from the server failed validation", 200);
+            delete response;
+            m_is_active = true;    // it is, at the server: end it there, so that it does not count for the license
+            m_context.terminate(TMKR_END_ERROR_SHUTDOWN, m_start_refusal_detail);
+            m_is_active = false;   // whatever became of that
+            return false;
         }
         
         // Process any initial change requests (robots only)
@@ -535,11 +580,68 @@ bool CTMKR_SessionManager::start_session()
 }
 
 //+------------------------------------------------------------------+
-//| End the current session: POST /robot/end {reason, final_stats}    |
+//| POST /robot/end {reason, final_stats}                             |
 //| (aws contracts/api/robot/components/robot-end.yaml). `reason` is  |
 //| one of the contract's six values; the detail rides in             |
 //| final_stats.shutdown_reason. The token names the session, so no   |
 //| session_id is sent (SDK <= 1.4.4 sent one the server never read). |
+//| Returns whether the server ended it, and says so in tmkr_message. |
+//+------------------------------------------------------------------+
+bool CTMKR_SessionManager::post_end(string tmkr_token, ENUM_TMKR_END_REASON tmkr_reason, CTMKR_FinalStats* final_stats,
+                                    string &tmkr_message)
+{
+    tmkr_message = "End session failed. No HTTP response.";   // nor a request, when there is no memory for one
+    CTMKR_JAVal* payload = new CTMKR_JAVal(TMKR_JA_OBJECT);
+    if(payload == NULL) return false;
+
+    CTMKR_JAVal* reason_val = new CTMKR_JAVal();
+    if(reason_val == NULL) { delete payload; return false; }
+    reason_val.set_string(TMKREndReasonName(tmkr_reason));
+    payload.Add("reason", reason_val);
+
+    if(CheckPointer(final_stats) != POINTER_INVALID)
+    {
+        payload.Add("final_stats", final_stats.to_json());
+    }
+
+    string payload_str = payload.to_string();
+    CTMKR_HttpResponse* response = m_context.http_service.post("/robot/end", tmkr_token, payload_str);
+    delete payload;
+
+    // No response object at all (allocation failure) — never dereference it.
+    if(CheckPointer(response) == POINTER_INVALID) return false;
+
+    bool tmkr_ended = (response.code == 200);
+    tmkr_message = "Session terminated successfully.";
+    if(!tmkr_ended)
+        tmkr_message = "End session failed. Code: " + (string)response.code + ", Body: " + TmrRedactForLog(response.body);
+    delete response;
+    return tmkr_ended;
+}
+
+//+------------------------------------------------------------------+
+//| End a saved session that cannot go on, before a new one starts:   |
+//| while it is open it counts for the license. The server takes a    |
+//| token for that TMKR_TOKEN_REFRESH_GRACE_SECONDS after its expiry; |
+//| by then it has ended a session it no longer hears from. An end    |
+//| that does not arrive changes nothing: the start waits for it.     |
+//+------------------------------------------------------------------+
+void CTMKR_SessionManager::end_saved_session(string tmkr_token, long tmkr_expiration, string tmkr_why)
+{
+    if((long)TimeGMT() >= tmkr_expiration + TMKR_TOKEN_REFRESH_GRACE_SECONDS) return;
+
+    CTMKR_FinalStats tmkr_stats;
+    tmkr_stats.set_shutdown_reason(tmkr_why);
+    string tmkr_message = "";
+    if(post_end(tmkr_token, TMKR_END_NORMAL_SHUTDOWN, GetPointer(tmkr_stats), tmkr_message))
+    {
+        if(SDKShouldLogInfo()) Print("SDK Info: Saved session: ", tmkr_message);
+    }
+    else if(SDKShouldLogWarning()) Print("SDK Warning: Saved session: ", tmkr_message);
+}
+
+//+------------------------------------------------------------------+
+//| End the current session                                           |
 //+------------------------------------------------------------------+
 bool CTMKR_SessionManager::end_session(ENUM_TMKR_END_REASON tmkr_reason, CTMKR_FinalStats* final_stats)
 {
@@ -557,61 +659,78 @@ bool CTMKR_SessionManager::end_session(ENUM_TMKR_END_REASON tmkr_reason, CTMKR_F
     start_event.success = false;
     start_event.message = "Termination started";
     start_event.session_id = m_session_id;
-    Fire_Termination_Start_Event(0, start_event);
+    TMKRFireTerminationStartEvent(0, start_event);
     
-    CTMKR_JAVal* payload = new CTMKR_JAVal(TMKR_JA_OBJECT);
-    if(payload == NULL) return false;
-
-    CTMKR_JAVal* reason_val = new CTMKR_JAVal();
-    if(reason_val == NULL) { delete payload; return false; }
-    reason_val.set_string(TMKREndReasonName(tmkr_reason));
-    payload.Add("reason", reason_val);
-
-    if(CheckPointer(final_stats) != POINTER_INVALID)
-    {
-        payload.Add("final_stats", final_stats.to_json());
-    }
-    
-    string payload_str = payload.to_string();
-    CTMKR_HttpResponse* response = m_context.http_service.post("/robot/end", m_context.token_manager.get_token(), payload_str);
-    delete payload;
-
-    bool success = false;
     string tmkr_message = "";
-    
-    if(CheckPointer(response) == POINTER_INVALID)
-    {
-        // No response object at all (allocation failure) — never dereference it.
-        tmkr_message = "End session failed. No HTTP response.";
-        Print("SDK Error: ", tmkr_message);
-    }
-    else if(response.code == 200)
+    bool success = post_end(m_context.token_manager.get_token(), tmkr_reason, final_stats, tmkr_message);
+    if(success)
     {
         m_is_active = false;
-        success = true;
-        tmkr_message = "Session terminated successfully.";
         if(SDKShouldLogInfo()) Print("SDK Info: ", tmkr_message);
-        delete response;
     }
-    else
-    {
-        tmkr_message = "End session failed. Code: " + (string)response.code + ", Body: " + TmrRedactForLog(response.body);
-        Print("SDK Error: ", tmkr_message);
-        delete response;
-    }
-    
+    else Print("SDK Error: ", tmkr_message);
+
     STMKR_TerminationEvent end_event;
     end_event.reason = tmkr_detail;
     end_event.success = success;
     end_event.message = tmkr_message;
     end_event.session_id = m_session_id;
-    Fire_Termination_End_Event(0, end_event);
+    TMKRFireTerminationEndEvent(0, end_event);
     
     return success;
 }
 
 //+------------------------------------------------------------------+
-//| Refresh the JWT token                                             |
+//| Whether another try can still bring a new token. Only a refusal   |
+//| settles it. No answer, a server error, too many requests or a 200 |
+//| that was cut short do not; nor does a 403 that gives no reason    |
+//| after a failed try, whose answer can have been lost on its way.   |
+//+------------------------------------------------------------------+
+bool CTMKR_SessionManager::refresh_can_succeed(int http_status, string tmkr_problem) const
+{
+    if(http_status < 400 || http_status >= 500 || http_status == 408 || http_status == 429) return true;
+    return http_status == 403 && tmkr_problem == "" && m_failed_refreshes > 0;
+}
+
+//+------------------------------------------------------------------+
+//| A refresh brought no new token, and the next one still can: the   |
+//| token manager asks for it TMKR_TOKEN_REFRESH_RETRY_SECONDS later. |
+//| When the server no longer takes the token, its grace time         |
+//| included, the connection is lost and the session ends.            |
+//+------------------------------------------------------------------+
+void CTMKR_SessionManager::refresh_failed(int http_status, string tmkr_message, string tmkr_body)
+{
+    if(m_failed_refreshes == 0)
+    {
+        m_refresh_failing_since = GetTickCount();
+        m_refresh_seconds_allowed = m_context.token_manager.get_seconds_until_expiration() + TMKR_TOKEN_REFRESH_GRACE_SECONDS;
+        if(m_refresh_seconds_allowed < 0) m_refresh_seconds_allowed = 0;   // the computer slept for longer than that
+    }
+    m_failed_refreshes++;
+
+    uint tmkr_failing = (GetTickCount() - m_refresh_failing_since) / 1000;
+    m_refresh_trouble = "The session token could not be renewed " + TMKRTriedText(tmkr_failing, m_failed_refreshes, http_status);
+    if(tmkr_failing >= (uint)m_refresh_seconds_allowed)
+    {
+        m_context.connection_lost(m_refresh_trouble);
+        return;
+    }
+    if(tmkr_body != "") tmkr_body = " Body: " + tmkr_body;
+    Print("SDK Error: ", tmkr_message, ". It is tried again in ", TMKR_TOKEN_REFRESH_RETRY_SECONDS, " seconds.", tmkr_body);
+}
+
+//+------------------------------------------------------------------+
+//| Why the session has no new token; "" while refreshes succeed      |
+//+------------------------------------------------------------------+
+string CTMKR_SessionManager::get_refresh_trouble() const
+{
+    return m_refresh_trouble;
+}
+
+//+------------------------------------------------------------------+
+//| Refresh the JWT token. One failure does not end the session: see  |
+//| refresh_failed(). A refusal does, and the reason is the server's. |
+//| The event tells of a new token only.                              |
 //+------------------------------------------------------------------+
 bool CTMKR_SessionManager::refresh_token()
 {
@@ -624,10 +743,7 @@ bool CTMKR_SessionManager::refresh_token()
         // An allocation failure: never call through a NULL pointer (sdk-mql5-lib #20).
         if(payload != NULL) delete payload;
         if(token_val != NULL) delete token_val;
-        STMKR_TokenRefreshEvent tmkr_alloc_event;
-        tmkr_alloc_event.success = false;
-        tmkr_alloc_event.message = "Token refresh failed. Could not allocate the request payload.";
-        Fire_Token_Refresh_Event(0, tmkr_alloc_event);
+        refresh_failed(-1, "Token refresh failed. Could not allocate the request payload", "");
         return false;
     }
     token_val.set_string(current_token);
@@ -638,49 +754,51 @@ bool CTMKR_SessionManager::refresh_token()
     CTMKR_HttpResponse* response = m_context.http_service.post("/robot/refresh", current_token, payload_str);
     delete payload;
     
-    bool success = false;
-    string tmkr_message = "";
-    
     if(CheckPointer(response) == POINTER_INVALID)
     {
         // No response object at all (allocation failure) — never dereference it.
-        tmkr_message = "Token refresh failed. No HTTP response.";
+        refresh_failed(-1, "Token refresh failed. No HTTP response", "");
+        return false;
     }
-    else if(response.code == 200)
+
+    // json_body is NULL when the body is not JSON, and a body can lack any of these: text_at() says "".
+    int    tmkr_status  = response.code;
+    string tmkr_new_jwt = (tmkr_status == 200) ? text_at(response.json_body, "jwt") : "";
+    string tmkr_problem = text_at(response.json_body, "code");
+    string tmkr_reason  = text_at(response.json_body, "detail");
+    if(tmkr_reason == "") tmkr_reason = text_at(response.json_body, "title");
+    if(tmkr_reason == "") tmkr_reason = text_at(response.json_body, "message");
+    if(tmkr_reason == "") tmkr_reason = "no reason given";
+    string tmkr_body    = TmrRedactForLog(response.body);
+    string tmkr_message = "Token refresh failed. Code: " + (string)tmkr_status;
+    if(tmkr_status == 200) tmkr_message = "Token refresh failed. Code: 200, no jwt in body";
+    delete response;
+
+    if(tmkr_new_jwt != "")
     {
-        // A 200 whose body is not JSON (json_body NULL) or carries no jwt is a failed refresh, not a
-        // crash: operator[] returns NULL for a missing key or a non-object (sdk-mql5-lib #20).
-        string tmkr_new_jwt = "";
-        CTMKR_JAVal* tmkr_refresh_body = response.json_body;
-        if(CheckPointer(tmkr_refresh_body) != POINTER_INVALID)
-        {
-            CTMKR_JAVal* tmkr_jwt_node = tmkr_refresh_body["jwt"];
-            if(CheckPointer(tmkr_jwt_node) != POINTER_INVALID) tmkr_new_jwt = tmkr_jwt_node.get_string();
-        }
-        if(tmkr_new_jwt != "")
-        {
-            m_context.token_manager.set_token(tmkr_new_jwt);
-            success = true;
-            tmkr_message = "Token refreshed successfully";
-        }
-        else
-        {
-            tmkr_message = "Token refresh failed. Code: 200, no jwt in body";
-        }
-        delete response;
+        m_context.token_manager.set_token(tmkr_new_jwt);
+        m_failed_refreshes = 0;
+        m_refresh_trouble = "";
+        if(SDKShouldLogInfo()) Print("SDK Info: Authentication token refreshed successfully.");
+
+        STMKR_TokenRefreshEvent event_data;
+        event_data.success = true;
+        event_data.message = "Token refreshed successfully";
+        TMKRFireTokenRefreshEvent(0, event_data);
+        return true;
     }
-    else
+
+    if(refresh_can_succeed(tmkr_status, tmkr_problem))
     {
-        tmkr_message = "Token refresh failed. Code: " + (string)response.code + ", Body: " + TmrRedactForLog(response.body);
-        delete response;
+        refresh_failed(tmkr_status, tmkr_message, tmkr_body);
+        return false;
     }
-    
-    STMKR_TokenRefreshEvent event_data;
-    event_data.success = success;
-    event_data.message = tmkr_message;
-    Fire_Token_Refresh_Event(0, event_data);
-    
-    return success;
+
+    Print("SDK Error: ", tmkr_message, ", Body: ", tmkr_body);
+    if(tmkr_problem != "") tmkr_reason = tmkr_reason + " [" + tmkr_problem + "]";
+    m_context.terminate(TMKR_END_ERROR_SHUTDOWN, "The server refused to renew the session token (HTTP " +
+                        (string)tmkr_status + "): " + TmrRedactForLog(tmkr_reason), TMKR_ERR_6002);
+    return false;
 }
 
 #endif

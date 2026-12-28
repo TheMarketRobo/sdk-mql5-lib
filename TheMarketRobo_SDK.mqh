@@ -16,7 +16,7 @@
  * Include this file in your Expert Advisor or Custom Indicator to access all SDK functionality.
  *
  * @note Programmer obligations: By using this SDK you must comply with the Programmer Obligations
- *       (see PROGRAMMER_OBLIGATIONS.md in this folder). You must not include any name, link, or
+ *       (see docs/PROGRAMMER_OBLIGATIONS.md). You must not include any name, link, or
  *       address that redirects the customer to the vendor or any third party; the product must
  *       always be identified as The Market Robo with the sole URL https://www.themarketrobo.com/.
  *       You must not implement any function or behaviour that triggers after a certain time or
@@ -24,7 +24,7 @@
  *
  * ## Quick Start — Expert Advisor (Robot)
  * ```cpp
- * #include <TheMarketRobo/TheMarketRobo_SDK.mqh>
+ * #include <themarketrobo/TheMarketRobo_SDK.mqh>
  *
  * input string InpApiKey      = "";      // API Key
  * input long   InpMagicNumber = 12345;   // Magic Number
@@ -51,7 +51,7 @@
  *
  * ## Quick Start — Custom Indicator
  * ```cpp
- * #include <TheMarketRobo/TheMarketRobo_SDK.mqh>
+ * #include <themarketrobo/TheMarketRobo_SDK.mqh>
  *
  * input string InpApiKey = "";           // API Key
  *
@@ -102,7 +102,7 @@
 //| Core SDK Components                                               |
 //+------------------------------------------------------------------+
 
-// SDK Constants — always included (contains SDK_ENABLED toggle)
+// SDK Constants — always included (reads TMR_SDK_DISABLED, the switch)
 #include "Core/CSDKConstants.mqh"
 
 // Platform compatibility — MQL4/MQL5 abstraction layer
@@ -149,10 +149,10 @@
 #include "Core/CSessionManager.mqh"
 #include "Core/CSDKContext.mqh"
 
-#endif // SDK_ENABLED
+#endif // TMKR_SDK_ENABLED
 
 // Unified Base Class (supports both robots and indicators)
-// Contains full implementation when SDK_ENABLED, lightweight stub otherwise
+// The full implementation, or a lightweight stub when TMR_SDK_DISABLED is defined
 #include "CTheMarketRobo_Base.mqh"
 
 // Backwards-compatibility alias — existing robots using CTheMarketRobo_Bot_Base compile unchanged

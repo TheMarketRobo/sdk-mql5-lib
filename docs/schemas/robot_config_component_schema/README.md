@@ -144,9 +144,9 @@ When you submit a robot version on the Vendor Portal:
 - [Complex robot config](./examples/complex-robot-config.json) — Many fields, groups, and conditional fields (dependsOn).
 - [Default values and schema](./examples/with-default-values.md) — How `default_config` relates to the schema and validation.
 
-For how the SDK delivers config/symbol change requests and how you implement the robot side (request/response flow, `update_field`, `on_config_changed`, `on_symbol_changed`), see the main [Architecture Overview](../README.md#config-change-and-symbol-change--requestresponse-and-vendor-implementation).
+For how the SDK delivers config/symbol change requests and how you implement the robot side (request/response flow, `update_field`, `on_config_changed`, `on_symbol_changed`), see the main [Architecture Overview](../../README.md#config-change-and-symbol-change--requestresponse-and-vendor-implementation).
 
 ## Related
 
 - [Validation rules](./validation-rules.md) — Detailed validation rules for submission and runtime.
-- [SDK Integration Booklet](../SDK_INTEGRATION_BOOKLET.md) — How to implement `IRobotConfig` in MQL5 so your EA matches this schema.
+- [SDK Integration Booklet](../../SDK_INTEGRATION_BOOKLET.md) — How to implement `IRobotConfig` in MQL5 so your EA matches this schema.

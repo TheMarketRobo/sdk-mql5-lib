@@ -4,8 +4,8 @@
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-#ifndef CHTTP_SERVICE_MQH
-#define CHTTP_SERVICE_MQH
+#ifndef TMKR_CHTTP_SERVICE_MQH
+#define TMKR_CHTTP_SERVICE_MQH
 
 #include <Object.mqh>
 #include "Json.mqh"
@@ -29,8 +29,6 @@
 #ifndef TMKR_NO_WININET
 #include "CWinINetHttpService.mqh"
 #endif
-
-#define HTTP_TIMEOUT 5000
 
 //--- Credential redaction for logging (MQL52026#215) ------------------------
 //  The debug prints in this file echo request headers and request/response
@@ -144,6 +142,25 @@ string TmrRedactForLog(string tmkr_text)
     return tmkr_out;
 }
 
+//--- An indicator reaches the server through wininet.dll ---------------------
+//  MetaTrader 4 starts a program whose "Allow DLL imports" is off, and stops it
+//  at its first call of a DLL, where no line of the SDK can say why. So this is
+//  asked before that call, and the customer is told which setting it is.
+//  (MetaTrader 5 does not start such a program, and says so in its own journal.)
+bool TMKRIndicatorMayConnect()
+{
+#ifndef TMKR_NO_WININET
+    if(!(bool)MQLInfoInteger(MQL_DLLS_ALLOWED))
+    {
+        TMKRUserErrorCoded(TMKR_ERR_3010,
+                           "This indicator cannot connect while \"Allow DLL imports\" is off. Add it to the chart "
+                           "again, and tick \"Allow DLL imports\" on the Common tab of its settings.");
+        return false;
+    }
+#endif
+    return true;
+}
+
 /**
  * @class CHttpResponse
  * @brief Represents the response from an HTTP request.
@@ -173,7 +190,7 @@ CTMKR_HttpResponse::~CTMKR_HttpResponse()
  * @class CHttpService
  * @brief A service class to handle HTTP web requests.
  *
- * Uses the SDK_API_BASE_URL constant for the API endpoint.
+ * Uses the TMKR_API_BASE_URL constant for the API endpoint.
  */
 class CTMKR_HttpService : public CObject
 {
@@ -214,14 +231,14 @@ CTMKR_HttpService::CTMKR_HttpService(ENUM_TMKR_PRODUCT_TYPE product_type)
     if(m_product_type == PRODUCT_TYPE_INDICATOR)
     {
 #ifdef TMKR_NO_WININET
-        // WinINetParseUrl() lives in CWinINetHttpService.mqh, which this build
+        // TMKRWinINetParseUrl() lives in CWinINetHttpService.mqh, which this build
         // excluded. An indicator cannot reach the network here — post() below
         // refuses every request with TMKR-3011 and says why.
         TMKRErrorCoded(TMKR_ERR_3011,
                        "This build defines TMKR_NO_WININET, which removes the only network "
                        "transport an indicator has. Remove the #define — it is for EAs only.");
 #else
-        WinINetParseUrl(m_base_url, m_wininet_host, m_wininet_base_path, m_wininet_port);
+        TMKRWinINetParseUrl(m_base_url, m_wininet_host, m_wininet_base_path, m_wininet_port);
         if(SDKShouldLogInfo())
         {
             Print("SDK Info: API Base URL = ", m_base_url, " (using WinINet for indicator)");
@@ -309,12 +326,16 @@ CTMKR_HttpResponse* CTMKR_HttpService::post_webrequest(string endpoint, string j
         Print("============================================================");
     }
 
-    StringToCharArray(tmkr_data, post_data, 0, StringLen(tmkr_data), CP_UTF8);
+    // The count is one of bytes, and a letter can take more than one: -1 is all of them (WHOLE_ARRAY is 0
+    // in MQL4). The text's closing 0 comes too, and is not a part of the body.
+    int tmkr_size = StringToCharArray(tmkr_data, post_data, 0, -1, CP_UTF8);
+    if(tmkr_size > 0 && post_data[tmkr_size - 1] == 0)
+        ArrayResize(post_data, tmkr_size - 1);
 
     CTMKR_HttpResponse* response = new CTMKR_HttpResponse();
     if(response == NULL) return NULL;
 
-    int res = WebRequest("POST", m_base_url + endpoint, headers, HTTP_TIMEOUT, post_data, tmkr_result, response_headers);
+    int res = WebRequest("POST", m_base_url + endpoint, headers, TMKR_HTTP_TIMEOUT, post_data, tmkr_result, response_headers);
 
     if(res == -1)
     {
@@ -397,16 +418,17 @@ CTMKR_HttpResponse* CTMKR_HttpService::post_wininet(string endpoint, string jwt_
     if(response == NULL) return NULL;
 
     string response_body = "";
-    int tmkr_status = WinINetPost(m_wininet_host, full_path, m_wininet_port,
-                              headers_str, tmkr_data, response_body);
+    int tmkr_status = TMKRWinINetPost(m_wininet_host, full_path, m_wininet_port,
+                                  headers_str, tmkr_data, response_body);
 
     if(tmkr_status == -1)
     {
         response.code = -1;
-        response.body = "WinINet request failed. Check DLL imports are enabled and network connectivity.";
-        // Indicators reach the network via DLLs; surface the DLL-imports code.
-        TMKRErrorCoded(TMKR_ERR_3010,
-                       "Indicator network request failed. Enable 'Allow DLL imports' (indicator Properties > Common) and check connectivity.");
+        response.body = "WinINet request failed. Check the internet connection.";
+        // Not "Allow DLL imports": it is on, or TMKRIndicatorMayConnect() had refused the start.
+        TMKRErrorCoded(TMKR_ERR_3011,
+                       "Indicator network request failed. Check the internet connection, and that no firewall or "
+                       "antivirus program keeps MetaTrader from the server.");
         if(m_enable_logging)
         {
             Print("============================================================");

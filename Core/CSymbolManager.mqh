@@ -4,22 +4,17 @@
 //|                                        https://themarketrobo.com |
 //+------------------------------------------------------------------+
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-#ifndef CSYMBOL_MANAGER_MQH
-#define CSYMBOL_MANAGER_MQH
+#ifndef TMKR_CSYMBOL_MANAGER_MQH
+#define TMKR_CSYMBOL_MANAGER_MQH
 
 #include <Object.mqh>
 #include <Arrays/ArrayObj.mqh>
+#include "CSDKConstants.mqh"
 #include "../Models/CSessionSymbol.mqh"
 #include "../Interfaces/ITMKR_SymbolGate.mqh"
 #include "../Services/Json.mqh"
 #include "../Utils/CSDK_Events.mqh"
 #include "../Utils/CSDKLogger.mqh"
-
-// Error codes matching API contract
-#define SYMBOL_ERROR_NOT_FOUND       "SYMBOL_NOT_FOUND"
-#define SYMBOL_ERROR_UNAVAILABLE     "SYMBOL_UNAVAILABLE"
-#define SYMBOL_ERROR_TRADING_DISABLED "TRADING_DISABLED"
-#define SYMBOL_ERROR_NOT_TRADED      "SYMBOL_NOT_TRADED"
 
 /**
  * @class CSymbolManager
@@ -39,7 +34,7 @@
  *      single-symbol robot could never be told to stop trading: the primary use case
  *      returned SYMBOL_UNAVAILABLE every time.
  *   2. The ACK was decided from SymbolSelect's return, and the only route to the strategy
- *      (Fire_Symbol_Change_Event → on_symbol_changed) is EventChartCustom(): asynchronous
+ *      (TMKRFireSymbolChangeEvent → on_symbol_changed) is EventChartCustom(): asynchronous
  *      and void. It fired AFTER accepted_count++ and after the result JSON was built, so
  *      the strategy could not veto. The SDK ACKed accepted:true for changes the expert
  *      never applied.
@@ -312,7 +307,7 @@ void CTMKR_SymbolManager::process_change_request(const CTMKR_JAVal &change_reque
                     STMKR_SymbolChangeEvent event_data;
                     event_data.symbol = symbol_name;
                     event_data.active_to_trade = requested_active;
-                    Fire_Symbol_Change_Event(0, event_data);
+                    TMKRFireSymbolChangeEvent(0, event_data);
                 }
                 else
                 {
@@ -333,13 +328,13 @@ void CTMKR_SymbolManager::process_change_request(const CTMKR_JAVal &change_reque
                     CTMKR_JAVal* em_val = new CTMKR_JAVal();
                     if(!tmkr_strategy_accepts)
                     {
-                        ec_val.set_string(SYMBOL_ERROR_NOT_TRADED);
+                        ec_val.set_string(TMKR_ERROR_SYMBOL_NOT_TRADED);
                         em_val.set_string("Symbol is not in this robot's trading set");
                         if(SDKShouldLogWarning()) Print("SDK Warning: Symbol '", symbol_name, "' change refused by the strategy (not in its trading set).");
                     }
                     else
                     {
-                        ec_val.set_string(SYMBOL_ERROR_UNAVAILABLE);
+                        ec_val.set_string(TMKR_ERROR_SYMBOL_UNAVAILABLE);
                         em_val.set_string("Terminal rejected symbol selection");
                         if(SDKShouldLogWarning()) Print("SDK Warning: Symbol '", symbol_name, "' change rejected by terminal.");
                     }
@@ -358,7 +353,7 @@ void CTMKR_SymbolManager::process_change_request(const CTMKR_JAVal &change_reque
                 
                 // error_code
                 CTMKR_JAVal* ec_val = new CTMKR_JAVal();
-                ec_val.set_string(SYMBOL_ERROR_NOT_FOUND);
+                ec_val.set_string(TMKR_ERROR_SYMBOL_NOT_FOUND);
                 result_item.Add("error_code", ec_val);
                 
                 // error_message

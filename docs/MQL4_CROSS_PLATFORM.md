@@ -70,6 +70,12 @@ MQL4 uses `OP_BUY`/`OP_SELL`; MQL5 uses `ORDER_TYPE_BUY`/`ORDER_TYPE_SELL`. The 
 
 ---
 
+## A Constant With Another Value: `WHOLE_ARRAY`
+
+`WHOLE_ARRAY` is `0` in MQL4 and `-1` in MQL5, so `StringToCharArray(text, bytes, 0, WHOLE_ARRAY, CP_UTF8)` copies the whole text on MQL5 only. Write the count as `-1`: it means "all of it" on both platforms. Do not take `StringLen(text)` for it: the count is one of array elements, not of letters, and in UTF-8 a letter that is not English takes two or more.
+
+---
+
 ## Functions Without MQL4 Equivalent
 
 ### OrderCalcMargin
@@ -82,7 +88,7 @@ MQL5's `OrderCalcMargin()` has no MQL4 equivalent. The wrapper `TMR_OrderCalcMar
 
 ### Sleep (Indicators)
 
-`Sleep()` cannot be called from custom indicators on either platform. The `wait_for_account_data()` loop in `CDataCollectorService` becomes a busy-wait in indicator context but still terminates via `TimeLocal()` timeout.
+`Sleep()` cannot be called from custom indicators on either platform. The `wait_for_account_data()` loop in `CDataCollectorService` becomes a busy-wait in indicator context, and it still ends after ten seconds, which it counts with `GetTickCount()`.
 
 ---
 
@@ -141,7 +147,7 @@ The indicator's deinit/reinit cycle fires on timeframe changes (`REASON_CHARTCHA
 Customer App → POST /sessions/{id}/terminate
   → Backend writes termination request to cache
     → SDK's next heartbeat gets status: "termination_requested"
-      → CHeartbeatManager fires Fire_Termination_Requested_Event()
+      → CHeartbeatManager fires TMKRFireTerminationRequestedEvent()
         → CTheMarketRobo_Base::handle_termination_requested_event()
           → For EAs: Alert + ExpertRemove()
           → For Indicators: remove_indicator_from_chart()

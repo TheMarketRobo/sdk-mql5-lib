@@ -104,6 +104,19 @@ string TMR_MQLInfoString(int property_id) { return MQLInfoString((ENUM_MQL_INFO_
 int TMR_MQLInfoInteger(int property_id)   { return (int)MQLInfoInteger((ENUM_MQL_INFO_INTEGER)property_id); }
 
 //+------------------------------------------------------------------+
+//| Time that has passed                                              |
+//|                                                                    |
+//| The seconds since GetTickCount() was tmkr_tick, on MQL4 and MQL5.  |
+//| Measure an interval with it, never with a clock: summer time and   |
+//| people set TimeLocal(), and TimeCurrent() stops with the quotes.   |
+//| The counter starts again at 0 when the computer has been on for    |
+//| 49.7 days, and the difference of two uint values holds all the     |
+//| same. To the nearest second: a timer can fire some milliseconds    |
+//| early.                                                             |
+//+------------------------------------------------------------------+
+uint TMR_SecondsSince(uint tmkr_tick) { return (GetTickCount() - tmkr_tick + 500) / 1000; }
+
+//+------------------------------------------------------------------+
 //| OrderCalcMargin                                                   |
 //|                                                                    |
 //| MQL5's OrderCalcMargin() calculates required margin for a trade.  |
@@ -132,10 +145,12 @@ int TMR_MQLInfoInteger(int property_id)   { return (int)MQLInfoInteger((ENUM_MQL
 //|                                                                    |
 //| MQL5 has ChartIndicatorDelete(), ChartIndicatorsTotal(), and      |
 //| ChartIndicatorName() for programmatic indicator removal.           |
-//| MQL4 also has these functions, but restricts all chart operations  |
-//| to Expert Advisors and scripts only (docs.mql4.com/chart_ops).    |
-//| Since the SDK calls these from indicator context, the stubs below |
-//| return safe no-op values and alert the user to remove manually.   |
+//| MQL4 also has these functions, but documents them for Expert      |
+//| Advisors and scripts only (docs.mql4.com/chart_operations). On    |
+//| many MT4 builds an indicator can delete itself all the same, so   |
+//| the functions below ask the terminal on both platforms and return |
+//| its answer. Where it refuses, the caller makes the indicator draw |
+//| and calculate nothing (CTMKR_RobotBase::kill_indicator()).        |
 //+------------------------------------------------------------------+
 #ifdef __MQL4__
    bool TMR_ChartIndicatorDelete(long chart_id, int sub_window, string indicator_name)
@@ -200,7 +215,7 @@ int TMR_MQLInfoInteger(int property_id)   { return (int)MQLInfoInteger((ENUM_MQL
    {
       // MQL4's parameterised ChartWindowFind(chart_id, name) is restricted
       // to EAs/scripts. Return -1 so the caller falls through to the
-      // scan loop (also a no-op on MQL4 via TMR_ChartIndicatorsTotal).
+      // scan loop, which asks for the indicators one by one.
       return -1;
    }
 
