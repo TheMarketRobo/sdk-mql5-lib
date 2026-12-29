@@ -34,6 +34,8 @@
 #   - a change to summer time changes nothing, in either direction, and neither does a computer clock that
 #     is wrong, which the journal says once, or that is set, or a tick counter that starts again at 0.
 #
+# It also runs a few lines of MQL that the SDK does not have, to test the simulator itself: run_language().
+#
 # How to add a case is written at the top of that file. Like tools/test-deal-reporting.sh, this is not a
 # compile proof: MetaEditor is the only MQL compiler.
 #
@@ -67,14 +69,52 @@ run_dialect() { # <4|5> [case ...]
   ASAN_OPTIONS=detect_leaks=0:symbolize=0 "$tmp/test$dialect" "$@"   # the test itself counts what is left
 }
 
+# The simulator itself, on a few lines of MQL: an array has the size it is declared with, whatever its list
+# gives it, and a list that is too long, which MetaEditor refuses, stops the program.
+run_language() {
+  mkdir "$tmp/language" &&
+  cat > "$tmp/language/TheMarketRobo_SDK.mqh" <<'MQL' &&
+const int LONGEST = 64;
+double rates[3] = {1.5};
+string words[3] = {"a", "b"};
+int    open[] = {5, 6};
+int    pairs[2][2] = {{1, 2}, {3, 4}};
+uint   last_of_all() { uint all[LONGEST] = {7}; all[63] = 9; return all[0] + all[1] + all[63] + ArraySize(all); }
+int    too_many() { int two[2] = {1, 2, 3}; return two[0]; }
+MQL
+  cat > "$tmp/language.cpp" <<'CPP' &&
+#include SDK_FILE
+int main(int n, char **)
+{
+    if(n > 1) return too_many();
+    const bool ok = ArraySize(rates) == 3 && rates[0] == 1.5 && rates[2] == 0 && ArraySize(words) == 3 && words[1] == "b"_s &&
+                    words[2] == ""_s && ArraySize(open) == 2 && pairs[1][0] == 3 && last_of_all() == 7 + 0 + 9 + 64;
+    std::printf("  %s  an_array_has_the_size_it_is_declared_with\n", ok ? "ok  " : "FAIL");
+    return !ok;
+}
+CPP
+  python3 "$SDK/tools/simulator/mql2cpp.py" "$tmp/language" 5 > "$tmp/language-sdk.cpp" &&
+  clang++ -std=c++17 -O0 -w -D__MQL5__ "-DSDK_FILE=\"$tmp/language-sdk.cpp\"" -include "$SDK/tools/simulator/terminal.hpp" \
+    "$tmp/language.cpp" -o "$tmp/language-test" && "$tmp/language-test" || return 1
+  if "$tmp/language-test" too-many 2>&1 | grep -q "the program stopped: 3 values for an array of 2"; then
+    echo "  ok    a_list_longer_than_its_array_stops_the_program"
+  else
+    echo "  FAIL  a_list_longer_than_its_array_stops_the_program"
+    return 1
+  fi
+}
+
 run_dialect 5 "$@" > "$tmp/mql5.log" 2>&1 & mql5=$!
 run_dialect 4 "$@" > "$tmp/mql4.log" 2>&1 & mql4=$!
+run_language > "$tmp/language.log" 2>&1 & language=$!
 rc5=0; wait "$mql5" || rc5=$?
 rc4=0; wait "$mql4" || rc4=$?
+rcl=0; wait "$language" || rcl=$?
 
+echo "The simulator (exit $rcl):"; sed 's/^/  /' "$tmp/language.log"
 echo "MQL5 (exit $rc5):"; sed 's/^/  /' "$tmp/mql5.log"
 echo "MQL4 (exit $rc4):"; sed 's/^/  /' "$tmp/mql4.log"
-if [ "$rc5" -ne 0 ] || [ "$rc4" -ne 0 ]; then
+if [ "$rc5" -ne 0 ] || [ "$rc4" -ne 0 ] || [ "$rcl" -ne 0 ]; then
   echo "test-session-lifecycle: FAIL"
   exit 1
 fi

@@ -178,7 +178,7 @@ def rewrite(tokens, classes, members, reference_args):
             toks[index[start]] = "(*" + toks[index[start]]
             toks[index[k]] += ")"
 
-    # Arrays: `T name[]`, `const T &name[]`, `T name[N]`, `T name[N][N] = {...}`
+    # Arrays: `T name[]`, `const T &name[]`, `T name[N]`, `T name[N] = {...}`, `T name[N][N] = {...}`
     for k in range(1, len(index) - 2):
         if toks[index[k + 1]] != "[" or not IDENT.match(toks[index[k]]) or toks[index[k]] == "operator":
             continue
@@ -199,9 +199,16 @@ def rewrite(tokens, classes, members, reference_args):
         if toks[index[close + 1]] == "[":
             last = next(j for j in range(close + 2, len(index)) if toks[index[j]] == "]")
             if toks[index[last + 1]] == "=":
-                close, element = last, f"MqlArray<{element}>"
-        if toks[index[close + 1]] == "=":
-            size = ""       # the initialiser gives it
+                close, element, size = last, f"MqlArray<{element}>", ""       # its values give both sizes
+        if size and toks[index[close + 1]] == "=" and toks[index[close + 2]] == "{":
+            end = close + 2
+            depth = 1
+            while depth:
+                end += 1
+                depth += (toks[index[end]] == "{") - (toks[index[end]] == "}")
+            toks[index[close + 2]] = f"{{MqlSize({size}), {{"                  # the list can be shorter than that
+            toks[index[end]] = "}}"
+            size = ""
         toks[index[before]] = f"MqlArray<{element}>"
         if star:
             toks[index[before + 1]] = ""

@@ -101,6 +101,11 @@ public:
     MqlArray() {}
     explicit MqlArray(MqlSize n) : v((size_t)n.n), sized(true) {}
     MqlArray(std::initializer_list<T> i) : v(i), sized(true) {}
+    MqlArray(MqlSize n, std::initializer_list<T> i) : v(i), sized(true)   // the values that are not in the list are 0
+    {
+        if((long)i.size() > n.n) mql_stop(std::to_string(i.size()) + " values for an array of " + std::to_string(n.n));
+        v.resize((size_t)n.n);
+    }
     void check(long i) const
     {
         if(i < 0 || i >= (long)v.size())
