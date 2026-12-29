@@ -641,7 +641,7 @@ CConfigField* with_depends_on(CConfigDependency* dependency)
 
 **Options:** For a choice that the customer may change while the robot runs, use `with_option()` with a text.
 
-**Dependencies:** Use `CConfigDependency` (Models/CConfigField.mqh) to show a field only when another field matches a condition. Example: `dep.set_bool_value("use_trailing_stop", CONDITION_EQUALS, true);` then `.with_depends_on(dep)` on the dependent field. Conditions: `CONDITION_EQUALS`, `CONDITION_NOT_EQUALS`, `CONDITION_GREATER_THAN`, `CONDITION_LESS_THAN`, etc.
+**Dependencies:** Use `CConfigDependency` (Models/CConfigField.mqh) to show a field only when another field matches a condition. Example: `dep.set_bool_value("use_trailing_stop", CONDITION_EQUALS, true);` then `.with_depends_on(dep)` on the dependent field. Conditions: `CONDITION_EQUALS`, `CONDITION_NOT_EQUALS`, `CONDITION_GREATER_THAN`, `CONDITION_LESS_THAN`, `CONDITION_GREATER_THAN_OR_EQUAL`, `CONDITION_LESS_THAN_OR_EQUAL`, `CONDITION_CONTAINS`, `CONDITION_NOT_CONTAINS`.
 
 ### Usage Example
 

@@ -92,8 +92,17 @@ CTMKR_JAVal* CTMKR_ConfigDependency::to_json()
     CTMKR_JAVal* json = new CTMKR_JAVal(TMKR_JA_OBJECT);
     if(json == NULL) return NULL;
     CTMKR_JAVal* tmkr_f = new CTMKR_JAVal(); tmkr_f.set_string(m_field); json.Add("field", tmkr_f);
-    string cond = "equals";
-    switch(m_condition) { case CONDITION_NOT_EQUALS: cond = "notEquals"; break; case CONDITION_GREATER_THAN: cond = "greaterThan"; break; case CONDITION_LESS_THAN: cond = "lessThan"; break; }
+    string cond = "equals";   // the words are the schema's: docs/schemas/robot_config_component_schema/v1.json
+    switch(m_condition)
+    {
+        case CONDITION_NOT_EQUALS:            cond = "notEquals"; break;
+        case CONDITION_GREATER_THAN:          cond = "greaterThan"; break;
+        case CONDITION_LESS_THAN:             cond = "lessThan"; break;
+        case CONDITION_GREATER_THAN_OR_EQUAL: cond = "greaterThanOrEqual"; break;
+        case CONDITION_LESS_THAN_OR_EQUAL:    cond = "lessThanOrEqual"; break;
+        case CONDITION_CONTAINS:              cond = "contains"; break;
+        case CONDITION_NOT_CONTAINS:          cond = "notContains"; break;
+    }
     CTMKR_JAVal* tmkr_c = new CTMKR_JAVal(); tmkr_c.set_string(cond); json.Add("condition", tmkr_c);
     CTMKR_JAVal* tmkr_v = new CTMKR_JAVal();
     if(m_value_type == 0) tmkr_v.set_string(m_value_string); else if(m_value_type == 1) tmkr_v.set_double(m_value_numeric); else tmkr_v.set_bool(m_value_bool);

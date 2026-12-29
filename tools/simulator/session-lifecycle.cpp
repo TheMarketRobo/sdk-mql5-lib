@@ -268,6 +268,20 @@ CASE(an_applied_value_is_what_the_input_can_hold)   // also when it was asked fo
     expect_eq(said(answer, item + "2.applied_value"), "true", "a switch is on or off");
     expect_eq(said(answer, item + "3.applied_value"), "true", "and not 1 or 0");
 }
+// The words that docs/schemas/robot_config_component_schema/v1.json has for the condition of a "dependsOn".
+CASE(each_condition_of_a_dependent_input_has_the_word_of_the_schema)
+{
+    const char *const words[] = {"equals", "notEquals", "greaterThan", "lessThan", "greaterThanOrEqual", "lessThanOrEqual",
+                                 "contains", "notContains"};
+    for(int i = 0; i < 8; i++)
+    {
+        CTMKR_ConfigDependency depends;
+        depends.set_numeric_value("max_trades"_s, (ENUM_TMKR_DEPENDENCY_CONDITION)i, 5);
+        CTMKR_JAVal *const json = depends.to_json();
+        expect_eq(at(read_json(json->to_string().s), "condition"), std::string("\"") + words[i] + "\"", "condition " + std::to_string(i));
+        delete json;
+    }
+}
 class OwnConfig : public Config   // it checks an input that its schema does not name
 {
 public:

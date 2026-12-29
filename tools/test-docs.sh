@@ -7,7 +7,8 @@
 #      constant that a document prints has the value it has there.
 #   2. The switch. A product is built without the SDK by TMR_SDK_DISABLED, defined before the include.
 #   3. The reference. docs/API_REFERENCE.md has every public method of the base class and of the symbol
-#      gate, and no document says that the SDK takes a symbol out of the Market Watch.
+#      gate, the conditions of a dependent input are the config schema's, and no document says that the
+#      SDK takes a symbol out of the Market Watch.
 #   4. Versions. No document prints one version as the one a reader has: it would be old at the next.
 #   5. Include paths. Each one that names the SDK's folder is a file, letter by letter.
 #   6. Messages. Each journal line or alert that a document quotes is one the headers print.
@@ -31,6 +32,7 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 
 exec python3 - "$ROOT" <<'PY'
+import json
 import re
 import sys
 from pathlib import Path
@@ -178,6 +180,13 @@ gate = methods(Path("Interfaces/ITMKR_SymbolGate.mqh"), "ITMKR_SymbolGate")
 check(len(base) > 20 and gate, f"the public methods are read (base class {len(base)}, symbol gate {len(gate)})")
 missing = [m for m in base + gate + ["ITMKR_SymbolGate"] if not re.search(rf"\b{m}\b", reference)]
 check(not missing, f"docs/API_REFERENCE.md has each of them ({len(missing)} missing)", missing)
+conditions = re.search(r"enum ENUM_TMKR_DEPENDENCY_CONDITION\s*\{([^}]*)\}", code[Path("Models/CConfigField.mqh")])
+named = ["".join(w.lower() if n == 0 else w.title() for n, w in enumerate(re.sub(r"^(?:TMKR_)?CONDITION_", "", c).split("_")))
+         for c in re.findall(r"\w+", conditions.group(1))]        # CONDITION_NOT_EQUALS: notEquals
+schema = json.loads(source(Path("docs/schemas/robot_config_component_schema/v1.json")))
+words = schema["definitions"]["dependency"]["properties"]["condition"]["enum"]
+check(named == words, "the conditions of a dependsOn are the ones the schema has, in its order",
+      [f"the header has {named}, the schema {words}"] if named != words else [])
 hides = [place for place, m in find(
     r"SymbolSelect[^\n]*(?:false|[Hh]id|[Rr]emove)|(?:[Hh]id|[Rr]emove)[^\n]*(?:SymbolSelect|Market Watch)", text)]
 check(not hides, "no document says that the SDK takes a symbol out of the Market Watch", hides)
