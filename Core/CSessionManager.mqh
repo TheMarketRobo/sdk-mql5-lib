@@ -762,6 +762,8 @@ bool CTMKR_SessionManager::refresh_token()
     }
     token_val.set_string(current_token);
     payload.Add("jwt_token", token_val);
+    CTMKR_JAVal* tmkr_fields = m_context.data_collector.get_refresh_fields();
+    if(tmkr_fields != NULL) payload.Add("static_fields", tmkr_fields);
     
     string payload_str = payload.to_string();
     // Pass current token for Authorization header - required by the authorizer

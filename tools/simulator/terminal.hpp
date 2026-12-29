@@ -330,6 +330,7 @@ struct Terminal
 
     //--- The account
     long login = 5551234;
+    long trade_mode = ACCOUNT_TRADE_MODE_DEMO;
     std::map<int, std::string> texts;   // AccountInfoString() and TerminalInfoString(), where a test wants its own
     double balance = 10000, equity = 10000;
     std::vector<Deal> deals;            // MQL5's history
@@ -459,7 +460,7 @@ inline long AccountInfoInteger(int p)
     if(p == ACCOUNT_MARGIN_MODE) return terminal.netting ? ACCOUNT_MARGIN_MODE_RETAIL_NETTING : ACCOUNT_MARGIN_MODE_RETAIL_HEDGING;
 #endif
     return p == ACCOUNT_LOGIN ? terminal.login : p == ACCOUNT_LEVERAGE ? 100 :
-           p == ACCOUNT_TRADE_MODE ? ACCOUNT_TRADE_MODE_DEMO : 0;
+           p == ACCOUNT_TRADE_MODE ? terminal.trade_mode : 0;
 }
 inline double AccountInfoDouble(int p)
 { return p == ACCOUNT_BALANCE ? terminal.balance : p == ACCOUNT_EQUITY || p == ACCOUNT_MARGIN_FREE ? terminal.equity : 0.0; }

@@ -28,7 +28,10 @@ This document provides a comprehensive explanation of the `/refresh` endpoint fl
 **Method used by SDK: JWT Token**
 ```json
 {
-  "jwt_token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..."
+  "jwt_token": "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9...",
+  "static_fields": {
+    "account_trade_mode": "DEMO"
+  }
 }
 ```
 
@@ -40,6 +43,7 @@ Some server implementations may support a fallback for recovery when the JWT is 
 ### Key Request Fields
 
 - **`jwt_token`**: Current or expired JWT token. The SDK sends it in the body and in the Authorization header. The robot/indicator does not modify the token.
+- **`static_fields.account_trade_mode`**: What kind of account the terminal is logged in to now: `REAL`, `DEMO` or `CONTEST`, as in the start's `static_fields`. A terminal can log in to another account while a session runs, and a demo license is for a demo account only. SDK ≤ 1.7.0 does not send it, and a server may ignore it.
 
 ## Server Processing Flow
 
@@ -323,7 +327,7 @@ The SDK refreshes the token and keeps the heartbeat data meanwhile:
 
 2. **Refresh Request**
    - Send POST to **`/robot/refresh`** (relative to `TMKR_API_BASE_URL`)
-   - Body: `{ "jwt_token": "<current_token>" }`
+   - Body: `{ "jwt_token": "<current_token>", "static_fields": { "account_trade_mode": "<REAL, DEMO or CONTEST>" } }`
    - Authorization: `Bearer <current_token>`
 
 3. **Response Processing**

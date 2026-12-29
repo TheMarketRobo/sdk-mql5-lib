@@ -22,7 +22,7 @@ The SDK sends requests to the following paths **relative to the base URL** (no l
 |-----------|--------------------|-------------|
 | Start     | `/robot/start`     | API key in body; SDK sends a special Authorization value for gateway (e.g. `api-key-start`) |
 | Heartbeat | `/robot/heartbeat` | `Authorization: Bearer <jwt>`; body: sequence, timestamp, dynamic_data, optional config/symbol results, and deals and positions while the server asks for them (Robots only) |
-| Refresh   | `/robot/refresh`   | `Authorization: Bearer <current_jwt>`; body: `{ "jwt_token": "..." }` |
+| Refresh   | `/robot/refresh`   | `Authorization: Bearer <current_jwt>`; body: `{ "jwt_token": "...", "static_fields": { "account_trade_mode": "..." } }` |
 | End       | `/robot/end`       | `Authorization: Bearer <jwt>`; body: reason, final_stats (the token names the session) |
 
 ---
@@ -105,7 +105,7 @@ The SDK sends requests to the following paths **relative to the base URL** (no l
 5. On 409: handle sequence error (context.expected_sequence or context.current_sequence), sync sequence, keep the waiting heartbeat with only its sequence replaced, and send it again at the next timer step, about a second later. A second 409 in a row waits for the interval. A 5xx or a transport failure keeps the heartbeat too: it is sent again one interval later with the change results it carries (sdk-mql5-lib #38), and without its deals and positions
 
 ### On `/robot/refresh`:
-1. Send current JWT in body as `jwt_token` and as `Authorization: Bearer <current_jwt>`
+1. Send current JWT in body as `jwt_token` and as `Authorization: Bearer <current_jwt>`; say in `static_fields` what kind of account the terminal is logged in to now
 2. POST to `/robot/refresh`
 3. On 200: store new JWT from response; fire token refresh event
 4. SDK uses **JWT-only** refresh (no api_key + session_id fallback in current implementation)

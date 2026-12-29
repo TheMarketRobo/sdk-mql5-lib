@@ -216,6 +216,17 @@ CASE(a_token_is_refreshed_before_it_expires)
     expect_eq(codes("/robot/heartbeat"), "200,200,200,200,200,200,200,200,200,200",
               "and every heartbeat carries the one that counts");
 }
+static void a_refresh_names_the_kind_of_the_account()   // of the one the terminal is logged in to then
+{
+    run(250);
+    terminal.trade_mode = ACCOUNT_TRADE_MODE_REAL;
+    run(250);
+    expect_eq(said("/robot/start", "static_fields.account_trade_mode"), "\"DEMO\"", "the start says what kind of account it is");
+    expect_eq(said("/robot/refresh", "static_fields.account_trade_mode"), "\"DEMO\",\"REAL\"", "and so does each refresh, in the same words");
+    expect_eq(codes("/robot/refresh"), "200,200", "a server that does not read it renews the token all the same");
+}
+CASE(each_refresh_of_a_robot_names_the_kind_of_the_account) { attach_robot(); a_refresh_names_the_kind_of_the_account(); }
+CASE(each_refresh_of_an_indicator_does_so_too) { attach_indicator(); a_refresh_names_the_kind_of_the_account(); }
 CASE(a_config_change_is_applied_once_and_acknowledged)
 {
     attach_robot();

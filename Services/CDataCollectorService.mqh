@@ -95,6 +95,7 @@ public:
     bool wait_for_account_data(int timeout_seconds = 10);
     
     CTMKR_JAVal* get_static_fields(long expert_magic_number = 0);
+    CTMKR_JAVal* get_refresh_fields();
     CArrayObj* get_session_symbols();
     CTMKR_JAVal* get_dynamic_data();
     void collect_session_stats(CTMKR_FinalStats* tmkr_stats, long tmkr_magic, datetime tmkr_started_at);
@@ -255,6 +256,20 @@ CTMKR_JAVal* CTMKR_DataCollectorService::get_static_fields(long expert_magic_num
     add_json_int(static_fields, "expert_magic", (int)expert_magic_number);
 
     return static_fields;
+}
+
+//+------------------------------------------------------------------+
+//| The static fields that a token refresh sends again: the terminal  |
+//| can log in to another kind of account while a session runs.       |
+//+------------------------------------------------------------------+
+CTMKR_JAVal* CTMKR_DataCollectorService::get_refresh_fields()
+{
+    CTMKR_JAVal* tmkr_fields = new CTMKR_JAVal(TMKR_JA_OBJECT);
+    if(tmkr_fields == NULL) return NULL;
+
+    add_json_string(tmkr_fields, "account_trade_mode",
+                    get_account_trade_mode_string((int)AccountInfoInteger(ACCOUNT_TRADE_MODE)));
+    return tmkr_fields;
 }
 
 //+------------------------------------------------------------------+
