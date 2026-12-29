@@ -192,7 +192,9 @@ CTMKR_Context::~CTMKR_Context()
 
 //+------------------------------------------------------------------+
 //| Start session. One that is refused because the license already    |
-//| has all its sessions waits for a free one: while                  |
+//| has all its sessions waits for a free one, and a robot that gets  |
+//| no answer waits for its connection: a computer that starts can    |
+//| load its charts before its network is up. While                   |
 //| is_start_waiting(), call start() again whenever is_start_due().   |
 //+------------------------------------------------------------------+
 bool CTMKR_Context::start()
@@ -202,20 +204,25 @@ bool CTMKR_Context::start()
     m_start_last_try = GetTickCount();
     if(!m_start_waiting) m_start_first_try = m_start_last_try;
     uint tmkr_waited = (m_start_last_try - m_start_first_try) / 1000;
+    bool tmkr_was_full = (session_manager.get_start_refusal() == TMKR_START_MAX_SESSIONS);   // at the last try
 
     if(session_manager.start_session())
     {
         // Always printed: the customer was told that it waits.
-        if(m_start_waiting) Print("SDK Info: A session became free after ", tmkr_waited, " seconds. The product has started.");
+        if(m_start_waiting) Print(tmkr_was_full ? "SDK Info: A session became free after " : "SDK Info: The server answered after ",
+                                  tmkr_waited, " seconds. The product has started.");
         m_start_waiting = false;
         return true;
     }
 
-    // A fault that passes by itself does not end the wait. Any other refusal does.
+    // A fault that passes by itself does not end the wait. Any other refusal does, and so does the terminal's own.
     ENUM_TMKR_START_REFUSAL tmkr_refusal = session_manager.get_start_refusal();
-    bool tmkr_passes = (tmkr_refusal == TMKR_START_NO_CONNECTION || tmkr_refusal == TMKR_START_SERVER_ERROR ||
-                        tmkr_refusal == TMKR_START_RATE_LIMITED);
-    m_start_waiting = (tmkr_refusal == TMKR_START_MAX_SESSIONS || (m_start_waiting && tmkr_passes)) &&
+    bool tmkr_no_answer = (tmkr_refusal == TMKR_START_NO_CONNECTION &&
+                           session_manager.get_start_refusal_code() != TMKR_ERR_3001);
+    bool tmkr_passes = (tmkr_no_answer || tmkr_refusal == TMKR_START_SERVER_ERROR || tmkr_refusal == TMKR_START_RATE_LIMITED);
+    // An indicator draws while it waits. Without an answer nobody has said that it may, so it does not begin to.
+    m_start_waiting = (tmkr_refusal == TMKR_START_MAX_SESSIONS || (tmkr_no_answer && is_robot()) ||
+                       (m_start_waiting && tmkr_passes)) &&
                       tmkr_waited < TMKR_START_WAIT_SECONDS;
     return false;
 }

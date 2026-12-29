@@ -1495,6 +1495,7 @@ Understanding the SDK lifecycle helps with debugging. The flow below is for **Ex
 - **When a heartbeat fails** — It is sent again one interval later, with the change results it carries. One failure never ends the session. When no heartbeat has succeeded for three intervals (**180 seconds** at the default; `set_max_heartbeat_failure_intervals()` changes the number), the SDK tells the customer that the connection was lost and takes the product off the chart.
 - **When a token refresh fails** — Without an answer, or with a server fault, it is tried again **every 30 seconds** until 300 seconds after the token's end. When the server refuses the refresh, the session ends at once, and the customer reads the server's reason.
 - **When all sessions of the license are in use** — The product waits up to **7 minutes** for a free one and tries every minute. An EA waits inside `on_init()`; an indicator draws while it waits and starts its session from the timer.
+- **When an EA gets no answer at the start** — It waits in the same way: a computer that starts can load its charts before its network is up. An indicator leaves the chart at once.
 - **Sequence Number** — Each heartbeat has an incrementing sequence number. If they get out of sync (HTTP 409 error), the SDK auto-corrects from the server response (`context.expected_sequence` or `context.current_sequence`).
 - **Dynamic Data** — Every heartbeat includes current balance, equity, margin, drawdown, and profit/loss since session start.
 - **Trade Report** (EAs only, since v1.6.0) — While the server asks for it, every heartbeat also lists this EA's new deals and its open positions, chosen by its magic number. It is off until the server asks. The [heartbeat flow](api/robot-heartbeat-endpoint-flow.md#trades-expert-advisors-only) names every field.
@@ -1510,7 +1511,8 @@ An alert of the SDK starts with a code. `https://themarketrobo.com/problems/<cod
 
 | Error Message | Cause | Solution |
 |---|---|---|
-| `WebRequest failed. Error code: 4060` | URL not in allowed list (EAs) | Add the API URL to Tools → Options → Expert Advisors |
+| `MetaTrader does not let this product connect.` (`TMKR-3001`; the terminal's own error is 4014 in MetaTrader 5 and 4060 in MetaTrader 4) | URL not in allowed list (EAs) | Add the API URL to Tools → Options → Expert Advisors, then attach the EA again |
+| `Could not connect to TheMarketRobo service.` (`TMKR-3020`) | The server did not answer the start | An EA tries again every minute and starts when the server answers. After 7 minutes it gives up. An indicator does so at once: check the internet connection, then attach it again |
 | `This indicator cannot connect while "Allow DLL imports" is off.` (`TMKR-3010`) | The setting is off (MetaTrader 4; MetaTrader 5 does not start the indicator then) | Check "Allow DLL imports" in the Common tab ([section 17](#17-dll-usage-indicators-only)) |
 | `API Key is required!` | Empty API key | Set the `InpApiKey` input parameter |
 | `Invalid robot_version_uuid` | Wrong UUID length | Ensure UUID is exactly 36 characters (e.g., `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`) |

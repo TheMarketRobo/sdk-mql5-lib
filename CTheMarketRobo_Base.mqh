@@ -788,9 +788,12 @@ void CTMKR_RobotBase::tell_start_refusal(bool tmkr_waits)
     }
 
     if(tmkr_waits)
+    {
         tmkr_message += " Or wait: it tries again every " + IntegerToString(TMKR_START_RETRY_SECONDS) + " seconds for " +
-                        IntegerToString(TMKR_START_WAIT_SECONDS / 60) + " minutes. If it runs nowhere else, " +
-                        "its last session is still open and will end by itself.";
+                        IntegerToString(TMKR_START_WAIT_SECONDS / 60) + " minutes.";
+        if(m_start_refusal == TMKR_START_MAX_SESSIONS)
+            tmkr_message += " If it runs nowhere else, its last session is still open and will end by itself.";
+    }
     else if(is_robot_mode())
         tmkr_message += " The robot will be removed.";
     TMKRUserErrorCodedWithDetails(m_start_refusal_code, tmkr_message, tmkr_detail);

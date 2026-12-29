@@ -62,6 +62,8 @@ virtual int on_init(string api_key)
 
 **When all sessions of the licence are in use** (`TMKR-4004`), the SDK tries the start again every 60 seconds for 7 minutes, because a session that nobody ended closes by itself in that time. A Robot waits inside `on_init()`, so it does not trade without a session, and it tells the customer at once. An Indicator's `on_init()` returns `INIT_SUCCEEDED`: it draws, starts from its timer as soon as a session is free, and tells the customer after about ten seconds. When the 7 minutes are over, the start is refused like any other.
 
+**When a Robot gets no answer** (`TMKR-3020`), it waits in the same way: a computer that starts can load its charts before its network is up. An Indicator does not wait for an answer, because it draws while it waits, and without an answer nobody has said that it may. When the server's address is not in the terminal's list of allowed URLs, the Robot leaves the chart at once, and the alert names the setting (`TMKR-3001`).
+
 ---
 
 #### get_start_refusal / get_start_refusal_code
@@ -86,7 +88,7 @@ string get_start_refusal_code() const
 | `TMKR_START_RATE_LIMITED` | `TMKR-3050` | Too many start attempts |
 | `TMKR_START_REQUEST_REJECTED` | `TMKR-4008`–`4010` | The request failed server validation |
 | `TMKR_START_SERVER_ERROR` | `TMKR-9xxx` / HTTP 5xx | Server-side failure |
-| `TMKR_START_NO_CONNECTION` | `TMKR-3020` | No HTTP response (the network; for a Robot also the terminal's list of allowed URLs) |
+| `TMKR_START_NO_CONNECTION` | `TMKR-3020` | No HTTP response. For a Robot the code is `TMKR-3001` when the server's address is not in the terminal's list of allowed URLs |
 | `TMKR_START_CONFIG_INVALID` | `TMKR-9010` | The server's initial configuration failed validation |
 | `TMKR_START_UNKNOWN` | the server's code, else `TMKR-3020` | Any other refusal |
 
@@ -824,7 +826,7 @@ Defined in `Core/CSDKConstants.mqh`:
 #define TMKR_TOKEN_REFRESH_RETRY_SECONDS 30        // A refresh that failed is tried again after this time
 #define TMKR_TOKEN_REFRESH_GRACE_SECONDS 300       // ... until this long after the token's end
 
-// Start while all sessions of the licence are in use
+// Start while all sessions of the licence are in use; for a Robot also a start without an answer
 #define TMKR_START_RETRY_SECONDS 60                // It is tried again after this time
 #define TMKR_START_WAIT_SECONDS 420                // ... for this long
 
@@ -914,7 +916,8 @@ enum ENUM_TMKR_HEARTBEAT_STATE
 - `"Invalid robot_version_uuid"` (`TMKR-1001`) - UUID must be exactly 36 characters
 - `"API Key is required"` (`TMKR-1002`) - Customer must provide API key
 - `"Robot configuration is not valid"` (`TMKR-1003`) - Config object is NULL
-- `"Could not connect to TheMarketRobo service"` (`TMKR-3020`) - No HTTP response. For an EA, ensure `https://api.themarketrobo.com` is in the terminal's Allow WebRequest list.
+- `"Could not connect to TheMarketRobo service"` (`TMKR-3020`) - No HTTP response. A Robot tries again before it gives up: see [Runtime Errors](#runtime-errors).
+- `"MetaTrader does not let this product connect"` (`TMKR-3001`, Robots) - `https://api.themarketrobo.com` is not in the terminal's list "Allow WebRequest for listed URL" (Tools > Options > Expert Advisors).
 - `"Allow DLL imports" is off` (`TMKR-3010`, Indicators on MetaTrader 4) - The customer adds the indicator again with that setting ticked. MetaTrader 5 does not start such an indicator at all; its Experts log has the terminal's own line, `<program name> DLL loading is not allowed`.
 - A start that the server refuses has the server's reason: see the table at [get_start_refusal](#get_start_refusal--get_start_refusal_code). **For local testing**, use an API key from a **test license** generated in your Vendor Portal.
 
@@ -923,6 +926,7 @@ enum ENUM_TMKR_HEARTBEAT_STATE
 - **A heartbeat fails:** The SDK sends it again one interval later. When no heartbeat has succeeded for three intervals (180 seconds with the usual interval of 60 seconds), the customer is told that the connection was lost (`TMKR-4002`) and the product leaves the chart.
 - **A token refresh fails:** It is tried again every 30 seconds, until 300 seconds after the token's end. A refresh that the server refuses ends the session at once, with the server's reason (`TMKR-6002`).
 - **All sessions of the licence are in use at the start:** The start is tried again every 60 seconds for 7 minutes (`TMKR-4004`).
+- **The start gets no answer:** A Robot does the same (`TMKR-3020`). An Indicator leaves the chart at once.
 - **Robots** leave the chart with `ExpertRemove()`.
 - **Indicators** leave it with `ChartIndicatorDelete()`. When the terminal does not take the indicator off (this happens on MQL4), the SDK stops it in place: it hides all draws, blocks `OnCalculate`, renames it to "TMR: DISABLED" and writes a kill file, so that it cannot restart on a timeframe change. The user then removes it from the chart.
 - Invalid configurations are rejected with detailed messages. A Robot that cannot use the settings the server sends at the start does not start (`TMKR-9010`).

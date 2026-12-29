@@ -442,7 +442,9 @@
  * A start the server refuses because the license already has all its sessions (TMKR-4004) is tried again
  * every TMKR_START_RETRY_SECONDS, for the last time TMKR_START_WAIT_SECONDS after the first try. The
  * session in the way can be the product's own last one: when the terminal restarts without ending it,
- * the server does so by itself within that time. See CTMKR_Context::start().
+ * the server does so by itself within that time. A robot's start that gets no answer is tried again in
+ * the same way: a computer that starts can load its charts before its network is up.
+ * See CTMKR_Context::start().
  */
 #define TMKR_START_RETRY_SECONDS 60
 #define TMKR_START_WAIT_SECONDS 420

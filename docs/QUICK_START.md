@@ -341,8 +341,11 @@ void OnChartEvent(const int id, const long &lparam, const double &dparam, const 
 An alert of the SDK starts with a code. `https://themarketrobo.com/problems/<code>` explains it.
 
 **"Could not connect to TheMarketRobo service"** (`TMKR-3020`)
-- For an EA, ensure the API URL (`https://api.themarketrobo.com`) is in MT4/MT5's Allow WebRequest list
 - Verify internet connection
+- An EA tries again by itself every 60 seconds for 7 minutes. An indicator leaves the chart at once: attach it again
+
+**"MetaTrader does not let this product connect"** (`TMKR-3001`)
+- For an EA, ensure the API URL (`https://api.themarketrobo.com`) is in MT4/MT5's Allow WebRequest list
 
 **"API key not recognized"** (`TMKR-2001`)
 - Check your API key is correct

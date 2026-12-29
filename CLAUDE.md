@@ -138,10 +138,10 @@ simulator, whose clocks a case sets, `tools/test-session-lifecycle.sh` takes a r
 both dialects, through the life of a session against `tools/simulator/server.hpp`, whose answers a case
 scripts: a start, heartbeats, a token refresh, a config change of every type, a termination, a clean end,
 a restart, a connection lost and found again, and a change to summer time. The same cases cover a start
-that waits for a free session, a refresh that fails or is refused, the product's own end, time zones, a
-clock that is wrong or set, an indicator's two copies in either load order, a file that cannot be deleted,
-a closed market, a change of the trading account, names in any language, and DLL imports that are off. It
-takes ten to thirty seconds. **A change of
+that waits for a free session or for its connection, a refresh that fails or is refused, the product's own
+end, time zones, a clock that is wrong or set, an indicator's two copies in either load order, a file that
+cannot be deleted, a closed market, a change of the trading account, names in any language, an address that
+the terminal does not allow, and DLL imports that are off. It takes ten to thirty seconds. **A change of
 what the SDK sends, or of when it sends it, starts there with a case that fails:** the top of
 `tools/simulator/session-lifecycle.cpp` says how to write one.
 

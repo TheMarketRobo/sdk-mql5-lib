@@ -169,6 +169,7 @@ class CTMKR_HttpResponse : public CObject
 {
 public:
     int code;
+    bool not_allowed;   // the terminal did not let the program call: the server is not in its list of allowed URLs
     string body;
     CTMKR_JAVal* json_body;
 
@@ -177,7 +178,7 @@ public:
 };
 
 //+------------------------------------------------------------------+
-CTMKR_HttpResponse::CTMKR_HttpResponse() : code(0), body(""), json_body(NULL) {}
+CTMKR_HttpResponse::CTMKR_HttpResponse() : code(0), not_allowed(false), body(""), json_body(NULL) {}
 
 //+------------------------------------------------------------------+
 CTMKR_HttpResponse::~CTMKR_HttpResponse() 
@@ -342,11 +343,14 @@ CTMKR_HttpResponse* CTMKR_HttpService::post_webrequest(string endpoint, string j
         int tmkr_err = GetLastError();
         response.code = -1;
         response.body = "WebRequest failed. Error code: " + (string)tmkr_err;
-        // Always surface the TMKR code on a single Experts line so the user can
-        // search it — WebRequest 4060 (URL not allow-listed) lands here.
-        TMKRErrorCoded(GetCodeForMqlError(tmkr_err),
+        // "Function is not allowed for call" is 4014 in MQL5 and 4060 in MQL4. To an EA the terminal says so
+        // while the server's address is not in its list of allowed URLs.
+        response.not_allowed = (tmkr_err == 4014 || tmkr_err == 4060);
+        // Always surface the TMKR code on a single Experts line so the user can search it.
+        int tmkr_told = response.not_allowed ? 4060 : tmkr_err;
+        TMKRErrorCoded(GetCodeForMqlError(tmkr_told),
                        "WebRequest failed (MQL error " + (string)tmkr_err + "). " +
-                       GetUserFriendlyErrorMessage(tmkr_err));
+                       GetUserFriendlyErrorMessage(tmkr_told));
         if(m_enable_logging)
         {
             Print("============================================================");

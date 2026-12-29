@@ -196,6 +196,9 @@ int    CTMKR_SessionManager::get_start_http_status() const    { return m_start_h
 
 string CTMKR_SessionManager::get_start_refusal_message() const
 {
+    if(m_start_refusal_code == TMKR_ERR_3001)   // the terminal's own refusal: only the customer can change that
+        return "MetaTrader does not let this product connect. Open Tools > Options > Expert Advisors, tick " +
+               "\"Allow WebRequest for listed URL\", and add " + TMKR_API_BASE_URL + " to the list.";
     return TMKRStartRefusalMessage(m_start_refusal, m_start_active_sessions, m_start_max_sessions,
                                    m_start_retry_after, m_start_demo_only, m_start_http_status);
 }
@@ -467,6 +470,7 @@ bool CTMKR_SessionManager::start_session()
     {
         Print("SDK Error: Start session failed. Code: ", response.code, ", Body: ", TmrRedactForLog(response.body));
         record_start_refusal(response.code, response.json_body);
+        if(response.not_allowed) m_start_refusal_code = TMKR_ERR_3001;
         delete response;
         return false;
     }

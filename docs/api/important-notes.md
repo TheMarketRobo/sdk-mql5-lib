@@ -130,6 +130,7 @@ One request that fails does not end a session. The SDK tries again, and the prod
 | A token refresh gets no answer, a server error (5xx), 408, 429, or a 200 without a token | Tries again every 30 seconds. Heartbeats go on | 300 seconds after the token's end, also with `TMKR-4002` |
 | The server refuses a token refresh (any other 4xx) | Does not try again | At once. The product leaves the chart, and the journal gives the server's reason (`TMKR-6002`) |
 | All sessions of the licence are in use at the start (409 with `TMKR-4004`) | Tells the customer and tries again every 60 seconds. A Robot waits inside `on_init()`; an Indicator draws meanwhile and starts from its timer | After 7 minutes |
+| A Robot's start gets no answer (`TMKR-3020`) | The same: it waits inside `on_init()` and tries again every 60 seconds | After 7 minutes. At once when the server's address is not in the terminal's list of allowed URLs (`TMKR-3001`) |
 | Any other start fails | Does not try again: `on_init()` tells the customer the reason | At once |
 
 - **Your positions**: The SDK never opens, changes or closes a position or an order. What becomes of them when the Robot leaves the chart is up to your own code.

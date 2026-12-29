@@ -286,13 +286,15 @@ refresh = (f"every {retry} seconds", "a token refresh: how often it is tried aga
 until = (f"{grace} seconds after", "a token refresh: until when")
 start = (f"every {again} seconds", "a start without a free session: how often it is tried again")
 starts = (f"{wait // 60} minutes", "a start without a free session: how long it waits")
+listed = ("TMKR-3001", "a robot whose terminal does not allow the server's address: the code it leaves with")
 for path, facts in {
-    "docs/api/important-notes.md": (heartbeat, refresh, until, start, starts),
-    "docs/API_REFERENCE.md": (heartbeat, refresh, start, starts),
+    "docs/api/important-notes.md": (heartbeat, refresh, until, start, starts, listed),
+    "docs/API_REFERENCE.md": (heartbeat, refresh, start, starts, listed),
     "docs/api/robot-heartbeat-endpoint-flow.md": (heartbeat,),
     "docs/api/robot-refresh-endpoint-flow.md": (refresh, until),
-    "docs/api/robot-start-endpoint-flow.md": (start, starts),
-    "docs/SDK_INTEGRATION_BOOKLET.md": (heartbeat, refresh, starts),
+    "docs/api/robot-start-endpoint-flow.md": (start, starts, listed),
+    "docs/SDK_INTEGRATION_BOOKLET.md": (heartbeat, refresh, starts, listed),
+    "docs/QUICK_START.md": (heartbeat, start, starts, listed),
 }.items():
     lacks = [f"{what} (\"{words}\")" for words, what in facts if words not in " ".join(text[Path(path)].split())]
     check(not lacks, f"{path} says it", lacks)

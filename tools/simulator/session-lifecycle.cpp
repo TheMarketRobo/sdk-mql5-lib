@@ -770,15 +770,15 @@ CASE(an_indicator_loaded_again_while_it_waits_goes_on_waiting)
     expect_eq(times("/robot/start"), "0,60,90,150", "loaded again, it tries at once, and then every minute");
     expect(program != nullptr && server.active, "and it runs once a session is free");
 }
-static void waits_in_vain(int (*attach_it)())
+static void waits_in_vain(int (*attach_it)(), const Reply &refusal = FULL, const std::string &code = "TMKR-4004")
 {
-    server.next("/robot/start", FULL, 8);
+    server.next("/robot/start", refusal, 8);
     attach_it();
     run(500);
     expect_eq(times("/robot/start"), "0,60,120,180,240,300,360,420", "the start is tried for seven minutes");
     expect(!program || program->is_killed(), "then the product leaves the chart");
     expect(terminal.alerts.size() == 2, "the customer is told that it waits, and then that it ends");
-    expect(!terminal.alerts.empty() && terminal.alerts.back().find("[TMKR-4004]") == 0, "and why");
+    expect(!terminal.alerts.empty() && terminal.alerts.back().find("[" + code + "]") == 0, "and why");
 }
 CASE(refused_start_ends_the_robot_after_the_documented_time) { waits_in_vain(attach_robot); }
 CASE(refused_start_ends_the_indicator_after_the_documented_time)
@@ -823,10 +823,57 @@ CASE(a_license_that_expires_ends_the_wait_for_a_free_session)
     server.next("/robot/start", EXPIRED, 9);
     refused_for_good("0,60", "TMKR-2005");
 }
-CASE(a_start_without_a_connection_is_not_tried_again)
+// A computer that starts can load its charts before its network is up.
+static const Reply NO_ANSWER{0, "", NO_CONNECTION};
+CASE(a_robot_waits_for_its_connection)
+{
+    server.next("/robot/start", NO_ANSWER, 2);
+    attach_robot();
+    expect_eq(times("/robot/start"), "0,60,120", "the start is tried again every minute");
+    run(90);
+    expect(program && server.active, "and the robot runs once the server answers");
+    expect(terminal.alerts.size() == 1, "the customer is told once that it waits");
+    const std::string told = terminal.alerts.empty() ? "" : terminal.alerts.front();
+    expect(told.find("[TMKR-3020]") == 0 && told.find("it tries again every 60 seconds for 7 minutes") != std::string::npos,
+           "for what, and how long");
+    expect(told.find("last session") == std::string::npos, "and nothing about a session that is still open");
+    expect(journal_says("SDK Info: The server answered after 120 seconds. The product has started."), "the journal says that it runs");
+}
+CASE(a_robot_leaves_when_no_connection_comes) { waits_in_vain(attach_robot, NO_ANSWER, "TMKR-3020"); }
+CASE(a_wait_for_the_connection_goes_on_as_one_for_a_free_session)   // the one that the computer's end left open
+{
+    server.next("/robot/start", NO_ANSWER);
+    server.next("/robot/start", FULL, 3);
+    attach_robot();
+    expect_eq(times("/robot/start"), "0,60,120,180,240", "the start is tried again every minute");
+    expect(program && server.active && terminal.alerts.size() == 1, "and the robot runs once a session is free");
+    expect(journal_says("SDK Info: A session became free after 240 seconds. The product has started."), "the journal says so");
+}
+CASE(a_robot_that_the_terminal_does_not_let_connect_is_told_at_once)   // only the customer can change that
+{
+    terminal.url_allowed = false;
+    attach_robot();
+    expect(!program && terminal.utc == START && terminal.requests.empty(), "the robot leaves the chart at once, and has sent nothing");
+    expect(terminal.alerts.size() == 1, "the customer is told once");
+    const std::string told = terminal.alerts.empty() ? "" : terminal.alerts.front();
+    expect(told.find("[TMKR-3001]") == 0 && told.find("\"Allow WebRequest for listed URL\"") != std::string::npos &&
+           told.find("https://api.themarketrobo.com") != std::string::npos, "with the setting, and the address it needs");
+}
+CASE(a_robot_that_may_not_connect_any_more_stops_its_wait)
+{
+    server.next("/robot/start", FULL, 9);
+    terminal.meanwhile = [] { terminal.url_allowed = terminal.utc < START + 30; };
+    refused_for_good("0", "TMKR-3001");
+    expect_eq(std::to_string(terminal.utc - START), "60", "at its next try");
+}
+CASE(an_indicator_without_a_connection_leaves_at_once)   // it would draw while it waits, and nobody has said that it may
 {
     server.offline = true;
-    refused_for_good("0", "TMKR-3020");
+    attach_indicator();
+    run(5);
+    expect_eq(times("/robot/start"), "0", "the start is not tried again");
+    expect(!program || program->is_killed(), "the indicator leaves the chart");
+    expect(terminal.alerts.size() == 1 && terminal.alerts.front().find("[TMKR-3020]") == 0, "and says why");
 }
 // An indicator reaches the server through a DLL, which its "Allow DLL imports" has to permit.
 CASE(an_indicator_that_may_not_use_its_dll_names_the_setting)

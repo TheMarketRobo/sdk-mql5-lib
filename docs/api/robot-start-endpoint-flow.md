@@ -282,7 +282,7 @@ Every refusal is a JSON problem document. The SDK reads `code`, `detail` and `co
 | 429 | `RATE_LIMIT_EXCEEDED` | `TMKR-3050` | `TMKR_START_RATE_LIMITED` |
 | 400 | `VALIDATION_ERROR` | `TMKR-4008` | `TMKR_START_REQUEST_REJECTED` |
 | 5xx | `INTERNAL_ERROR` and others | `TMKR-9001` and others | `TMKR_START_SERVER_ERROR` |
-| No answer | – | `TMKR-3020` | `TMKR_START_NO_CONNECTION` |
+| No answer | – | `TMKR-3020`, or `TMKR-3001` when the server's address is not in the terminal's list of allowed URLs (Robots) | `TMKR_START_NO_CONNECTION` |
 
 ### API Key Not Recognized (403)
 ```json
@@ -478,6 +478,7 @@ When the start fails, the SDK shows one alert that says why, and the product lea
 - **License expired, or not started yet**: `Your license has expired or has not started yet. Check its dates in your account.`
 - **Another version of the product**: `This version of the product is not covered by your license. Use the version your license covers.`
 - **No connection**: `Could not connect to TheMarketRobo service. Please check your internet connection and try again.`
+- **The server's address is not in the terminal's list of allowed URLs** (Robots): `MetaTrader does not let this product connect. …`
 - **The server's settings cannot be used**: `The product's settings from the server could not be applied. Please contact support.`
 
 ### All Sessions in Use
@@ -490,6 +491,15 @@ A session that lost its connection stays open at the server for a while, and it 
 4. After 7 minutes the product leaves the chart. A refusal with another reason ends the wait at once; a lost connection, a server error or a rate limit does not
 
 While it waits, `get_start_refusal()` is `TMKR_START_MAX_SESSIONS`.
+
+### No Answer
+
+A computer that starts can load its charts before its network is up. So a Robot that gets no answer waits for one as it waits for a free session: one alert, and the start again every 60 seconds for 7 minutes, counted from the first try. Then the journal says `SDK Info: The server answered after <N> seconds. The product has started.` When the answer is that all sessions are in use, the wait goes on for one of them.
+
+Two cases are not waited for:
+
+- **An Indicator** leaves the chart at once. It draws while it waits, and without an answer nobody has said that it may
+- **An address that the terminal does not allow** (`TMKR-3001`) stays refused until the customer adds it to the list, so the Robot leaves at once and says how to do that
 
 ## Monitoring and Logging
 

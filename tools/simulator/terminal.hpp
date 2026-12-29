@@ -311,6 +311,7 @@ struct Terminal
     bool indicator = false;             // else a robot
     bool dlls_allowed = true;           // "Allow DLL imports" in its properties. Off: MetaTrader 4 stops it at its first
                                         // call of a DLL; MetaTrader 5 does not load it, if it imports one
+    bool url_allowed = true;            // "Allow WebRequest for listed URL" in the terminal's options has the server's address
     int timer = 0;                      // seconds between two calls of OnTimer(); 0: no timer
     long stop_at = 0;                   // the right time at which the user takes the program off the chart while one of
                                         // its handlers runs; 0: never
@@ -539,10 +540,15 @@ inline bool call_server(const Request &request, long timeout, Reply &reply)
     return false;
 }
 inline std::string endpoint(const string &url) { return url.s.substr(url.s.find("/robot/")); }
+#ifdef __MQL4__
+enum { NOT_ALLOWED = 4060 };   // "Function is not allowed for call", in each dialect's own number
+#else
+enum { NOT_ALLOWED = 4014 };
+#endif
 template <class C> int WebRequest(const string &, const string &url, const string &headers, int timeout, const MqlArray<C> &data,
                                   MqlArray<C> &result, string &result_headers)
 {
-    if(terminal.indicator) { terminal.last_error = 4014; return -1; }   // an indicator may not call it
+    if(terminal.indicator || !terminal.url_allowed) { terminal.last_error = NOT_ALLOWED; return -1; }   // an indicator never is
     Reply reply;
     const std::string body(data.v.begin(), data.v.end());
     const bool answered = call_server(Request{endpoint(url), body, headers.s, url.s.rfind("https://", 0) == 0}, timeout, reply);
