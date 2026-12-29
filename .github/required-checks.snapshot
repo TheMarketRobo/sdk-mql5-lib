@@ -9,7 +9,7 @@ repo: mql5-sample-lib/Include/themarketrobo
 workflow: .github/workflows/ci.yml
 workflow_name: CI
 aggregator: required-checks
-needs: sdk-tls-flags,secret-defaults,commitlint
+needs: sdk-tls-flags,secret-defaults,sdk-behaviour,compiled,commitlint
 conditional_needs:
 ruleset_contexts: required-checks
 ruleset_integrations: required-checks=15368

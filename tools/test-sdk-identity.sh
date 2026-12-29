@@ -21,7 +21,7 @@
 # The wrapper's tools/gate-sdk-version-consistency.sh (a required CI job there) checks the
 # first half of 1 again, from the other side of the gitlink.
 #
-# Local-only: tools/verify-local.sh runs it and labels it so. Exit 0 = pass, 1 = fail.
+# A step of ci.yml's required job `sdk-behaviour` and a gate of tools/verify-local.sh. Exit 0 = pass, 1 = fail.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

@@ -6,4 +6,3 @@
 #
 # SHRINK-ONLY: a row that no longer fires FAILS the gate until it is removed.
 # Never add a row to silence a NEW finding.
-zizmor|template-injection|.github/workflows/ci.yml|jobs.required-checks.steps[0]|x3  # All three are ${{ needs.<job>.result }} inside the required-checks assert loop. That value is the closed enum success|failure|cancelled|skipped, produced by Actions itself and reachable by no input. Left inline deliberately: the loop is the aggregator's readable contract, and rewriting it through jq would hide the one thing a reviewer must check.

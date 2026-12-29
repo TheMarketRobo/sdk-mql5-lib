@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # tools/test-ci-hygiene.sh — this repository's CI hygiene, held as tests (#51): each check is
-# something a later edit could quietly undo. The wrapper repository has the same file, and one check
-# more, for the tags of this one that its CI fetches.
+# something a later edit could quietly undo. The wrapper repository has a file like it, with one check
+# more, for the tags of this one that its CI fetches, and without the seventh.
 #
 #   1. every Dependabot entry waits a week and writes a conventional title;
 #   2. the commitlint job runs hub's script with the pull request title, on a checkout of one commit;
 #   3. no workflow step lints a commit range;
 #   4. no checkout leaves a credential behind, and every job has a time limit;
 #   5. there is one commitlint config, and the commit-msg hook takes its types from it;
-#   6. the pull request template is there.
+#   6. the pull request template is there;
+#   7. every test of the SDK is a step of a job that `required-checks` needs (#36), and every test
+#      in tools/ is a gate of tools/verify-local.sh.
 #
 # That the job's script and the template are byte-identical to hub's masters is gate0's question
 # in tools/verify-local.sh, which runs this file as its `ci-hygiene` gate. Local-only.
@@ -113,6 +115,23 @@ check "one commitlint config, and the commit-msg hook takes its types from it" "
 wrong=""
 [ -s .github/pull_request_template.md ] || wrong=".github/pull_request_template.md is missing or empty"
 check "the pull request template is there" "$wrong"
+
+# 7 ─ every test of the SDK runs before a merge
+wrong="" tests=0
+steps="$(for job in $(yq -r '.jobs["required-checks"].needs[]' "$CI"); do
+  yq -r ".jobs.\"$job\".steps[]? | .run // \"\"" "$CI"
+done)"
+for t in tools/test-*.sh; do
+  grep -qF "bash \"\$ROOT/$t\"" tools/verify-local.sh || wrong="$wrong$t: tools/verify-local.sh does not run it
+"
+  # These test the repository's own tools, not the SDK.
+  case "$t" in tools/test-ci-hygiene.sh | tools/test-gate-*.sh) continue ;; esac
+  tests=$((tests + 1))
+  grep -qxF "bash $t" <<<"$steps" || wrong="$wrong$t: no job that required-checks needs has the step \`bash $t\`
+"
+done
+[ "$tests" -gt 0 ] || wrong="no test of the SDK found: this check looked at nothing"
+check "every test of the SDK runs before a merge, and in the local mirror" "${wrong%$'\n'}"
 
 if [ "$FAILS" -ne 0 ]; then echo "test-ci-hygiene: $FAILS check(s) FAILED"; exit 1; fi
 echo "test-ci-hygiene: all checks passed"

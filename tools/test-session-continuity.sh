@@ -17,7 +17,7 @@
 # The behavioural proof is the simulator (tools/simulator, a_change_is_made_once() with 409, 500
 # and 503), which tools/test-deal-reporting.sh runs.
 #
-# Local-only: tools/verify-local.sh runs it and labels it so. Exit 0 = pass, 1 = fail.
+# A step of ci.yml's required job `sdk-behaviour` and a gate of tools/verify-local.sh. Exit 0 = pass, 1 = fail.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

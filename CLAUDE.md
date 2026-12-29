@@ -37,7 +37,7 @@ The parent repo (`mql5-sample-lib`) contains the sample integrations. The standa
 
 ## Language
 
-MQL4/MQL5 (C++-like). Files are `.mqh` headers — no standalone compilation. Compilation requires MetaEditor (MetaTrader IDE); there is no CLI build system. Only MetaEditor proves that a change compiles, and only a chart shows it against a real account. What the SDK sends to the server, and when, can be tested without either: `tools/simulator/` runs the headers in a simulated terminal (see `session-lifecycle` and `deal-reporting` below).
+MQL4/MQL5 (C++-like). Files are `.mqh` headers — no standalone compilation. Compilation requires MetaEditor (MetaTrader IDE); there is no CLI build system. Only MetaEditor proves that a change compiles (a pull request that changes a header waits for that proof: "The compile check" below), and only a chart shows it against a real account. What the SDK sends to the server, and when, can be tested without either: `tools/simulator/` runs the headers in a simulated terminal (see `session-lifecycle` and `deal-reporting` below).
 
 ## CI and local verification
 
@@ -53,14 +53,32 @@ bash tools/verify-local.sh
 ```
 
 It mirrors `.github/workflows/ci.yml`'s aggregator, `required-checks`
-(`needs: [sdk-tls-flags, secret-defaults, commitlint]`), one local gate per required job — and the
-two source gates are **the same scripts CI runs**, not transcriptions of them:
+(`needs: [sdk-tls-flags, secret-defaults, sdk-behaviour, compiled, commitlint]`): each step there is a
+gate here, and it runs **the same script**, not a transcription of it:
 
 | CI job | Local gate | What it defends |
 |---|---|---|
 | `sdk-tls-flags` | two steps, one script each: `tools/gate-sdk-tls-flags.sh`, then `tools/test-session-lifecycle.sh` | Step 1: `TMKR_INSECURE_TLS_DEBUG` is `#define`d nowhere, and every `IGNORE_CERT` mention sits inside a guard region or a comment. This is the SDK-1/MQL-1 defect: `CWinINetHttpService` once set `INTERNET_FLAG_IGNORE_CERT_CN_INVALID \| _DATE_INVALID` unconditionally, so every request — each carrying the vendor API key and the session token — accepted any CA-issued certificate for any hostname. Step 2: the life of a session, run rather than read, in both dialects (see `session-lifecycle` below). A second *step* of an existing job, so there is no new required context |
 | `secret-defaults` | two steps, one script each: `tools/gate-secret-defaults.sh`, then `tools/gate-licence-files.sh` | Step 1: no credential-shaped `input string` default (or `.chr`/`.set` profile value) is non-empty; it scans by **name shape**, not by path, so the next site cannot be added silently. Step 2 (gap 17 B2): `LICENSE` exists and its SHA-256 equals the pin in `tools/licence.sha256`; `THIRD-PARTY-NOTICES.md` and the `Services/CWinINetHttpService.mqh` header both carry the upstream copyright line; every tracked `.mqh` carries the holder line and one SPDX line, `// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception`, in its first 12 lines (`Services/CWinINetHttpService.mqh`, which adapts an MIT-licensed file, must carry `MIT AND Apache-2.0 WITH LLVM-exception` instead, and no other file may; the generated `Core/CSDKErrorCatalog.generated.mqh` is a named, shrink-only exemption: aws owns its generator, and the row must go once the generator emits the line); no tracked file carries the old rights-reserved line; no tracked file but `Core/CSDKConstants.mqh` names the retired staging host. A second *step* of an existing job, so there is no new required context |
+| `sdk-behaviour` | five steps, one script each: `tools/test-deal-reporting.sh`, `tools/test-session-continuity.sh`, `tools/test-final-stats.sh`, `tools/test-sdk-identity.sh`, `tools/test-docs.sh` | What the SDK sends and says (each is described below). They ran on a laptop only until #36. `ci-hygiene` is red when a test of the SDK has no step in a required job |
+| `compiled` | `tools/gate-compiled.sh` | A changed header was compiled by MetaEditor before it lands (#36): see "The compile check" below. Locally a missing verdict is a NOTE; in CI it is a failure |
 | `commitlint` | `tools/commitlint-job.sh`, a byte copy of hub's, with `tools/commitlint.config.cjs` | What lands is conventional: the pull request's title, also with the squash's ` (#N)`, or on a push to `main` the landed commit; never a range. Locally it reads `HEAD`'s message, or the title you pass: `PR_TITLE='fix(ci): …' bash tools/verify-local.sh` |
+
+**The compile check.** MetaEditor is the only MQL compiler. It runs on a private machine, and no job of a
+public repository may hold the key to that. So the job `compiled` compiles nothing: it reads a verdict,
+a commit status named `MetaEditor compile`, which only somebody who may write to this repository can set.
+A change that touches no header needs none. For one that does:
+
+1. Push the branch here.
+2. In the private `MQL52026` repository, put the same headers into `Include/themarketrobo` on a branch and open a
+   draft pull request. Its check `Compile smoke` compiles the four samples and the framework with them, for
+   MetaTrader 4 and 5, and is red on an error or a warning. Every release needs that pull request anyway.
+3. When the check has finished, run `task sdk:compiled -- <commit here>` in `MQL52026`, on that branch. It compares the
+   two sets of headers, reads the check, and sets the status here.
+4. Open the pull request here, or run its failed job again: `gh run rerun <id> --failed`.
+
+A later commit that touches no header keeps the verdict; one that does needs steps 2 and 3 again. For a stranger's
+pull request, read the headers first: step 2 sends them to our machine.
 
 There is deliberately **no `sdk-version-consistency` job here**: three of that gate's four assertion
 sites (the `CLAUDE.md` claim, `.release-please-manifest.json`, the release tag) live in the wrapper
@@ -98,16 +116,23 @@ CI's job reads too. The verb also red-proves the hook (a bad subject must be REF
 `tools/lint-workflows.sh` (`actionlint` + `zizmor --pedantic` against the shrink-only
 `.github/zizmor-baseline.txt`) and runs `ci-hygiene`, `tools/test-ci-hygiene.sh` (#51): the Dependabot
 cooldown, the title-reading `commitlint` job, no credential kept after a checkout, a time limit per job,
-and the other rows of its header. All three are local-only and labelled as such in its header.
-So is `session-continuity`, `tools/test-session-continuity.sh` (#38, #39): a heartbeat refused with
+and the other rows of its header. All three are local-only and labelled as such in its header, and so are
+the tests of two gates: `licence-redproof` and `gate-compiled-redproof` (`tools/test-gate-compiled.sh`, which
+runs the compile gate on small repositories with a stand-in for GitHub).
+
+The five tests of the job `sdk-behaviour`:
+
+`session-continuity`, `tools/test-session-continuity.sh` (#38, #39): a heartbeat refused with
 a 409 or a 5xx is kept and sent again with the change results it carries, a 409 changing only its
 sequence number (deleting it made the robot apply a config or symbol change twice), and a session
 started before the terminal's first quote gets its server start time at that quote, so
 `final_stats` counts its trades.
-So is `final-stats`, `tools/test-final-stats.sh` (T-55b, trade-feature-wave-1 Phase 18): a
+
+`final-stats`, `tools/test-final-stats.sh` (T-55b, trade-feature-wave-1 Phase 18): a
 structural read of the headers that `POST /robot/end` sends the contract's `{reason, final_stats}`
-and that `final_stats.total_trades` is the session's closed-deal count. And so is `sdk-identity`,
-`tools/test-sdk-identity.sh` (v1.5.0): `TMKR_SDK_VERSION` is the only place the version is
+and that `final_stats.total_trades` is the session's closed-deal count.
+
+`sdk-identity`, `tools/test-sdk-identity.sh` (v1.5.0): `TMKR_SDK_VERSION` is the only place the version is
 written (no version-shaped string literal in `Services/`; the WinINet user agent and
 `/robot/start`'s top-level `sdk_version` read the define), a started robot shows the server's
 `MAGIC_NUMBER_IN_USE` start warning as a user error, the default log level is
@@ -115,8 +140,9 @@ written (no version-shaped string literal in `Services/`; the WinINet user agent
 SDK's own (`TMKR…`, `TMR_…`, `SDK…`): the headers are included as text, so a general name could
 meet one of the product's. Four functions keep a general name, each with its reason in the test: a
 test of the backend's repository reads them by name. The wrapper's required
-`sdk-version-consistency` job checks the literal rule again from its side of the gitlink. And so is `deal-reporting`, `tools/test-deal-reporting.sh`
-(v1.6.0), which **runs** the SDK: `tools/simulator/mql2cpp.py` translates the headers
+`sdk-version-consistency` job checks the literal rule again from its side of the gitlink.
+
+`deal-reporting`, `tools/test-deal-reporting.sh` (v1.6.0), **runs** the SDK: `tools/simulator/mql2cpp.py` translates the headers
 into C++, `terminal.hpp` stands in for the terminal, and `deal-reporting.cpp` drives a robot against a
 test server in both dialects. It holds that a heartbeat without the server's switch is v1.5.0's, byte
 for byte, that with it every deal of the robot, and no other trade, is sent until the server
@@ -125,13 +151,15 @@ them there, and that the trades change nothing else the robot sends. It takes ab
 seconds and needs `clang++` and `python3` (without them: NOTE).
 When the SDK starts to use a terminal function the simulator lacks, `clang++` names it: add it to
 `terminal.hpp`.
-And so is `docs`, `tools/test-docs.sh`, which holds `README.md` and `docs/` to the headers: names and
+
+`docs`, `tools/test-docs.sh`, holds `README.md` and `docs/` to the headers: names and
 their values, the `TMR_SDK_DISABLED` switch, every public method in the reference, include paths,
 quoted messages, links, and after which times the SDK tries again and gives up. It also refuses a
 sentence that makes using the SDK consent to an agreement. **A renamed method, a
 changed default or a reworded message is a change of the documents too, in the same commit.**
-And so is `licence-redproof`, `tools/test-gate-licence-files.sh`
-(gap 17 B2): it copies the tree to a scratch repo and breaks one thing at a time — each file the
+
+`licence-redproof`, `tools/test-gate-licence-files.sh`
+(gap 17 B2), is a local-only gate: it copies the tree to a scratch repo and breaks one thing at a time — each file the
 licence gate requires removed once, each of its rules broken once, its allowed exceptions in both
 directions — and demands the gate go red with the right message each time. 🚫 The licence
 text is pinned: never edit `LICENSE` without the owner's decision (decision record

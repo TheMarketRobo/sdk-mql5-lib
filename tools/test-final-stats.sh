@@ -30,7 +30,7 @@
 #      sides, so an order is one "out" row, no row is an entry, and the order's net is the
 #      result.
 #
-# Local-only: tools/verify-local.sh runs it and labels it so. Exit 0 = pass, 1 = fail.
+# A step of ci.yml's required job `sdk-behaviour` and a gate of tools/verify-local.sh. Exit 0 = pass, 1 = fail.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

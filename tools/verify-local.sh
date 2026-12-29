@@ -12,7 +12,7 @@
 # CI source of truth: .github/workflows/ci.yml (workflow "CI").
 # The single ruleset-required context is its aggregator job:
 #
-#   required-checks -> needs: [sdk-tls-flags, secret-defaults, commitlint]
+#   required-checks -> needs: [sdk-tls-flags, secret-defaults, sdk-behaviour, compiled, commitlint]
 #
 # Mapping — one local gate per required job:
 #
@@ -33,6 +33,26 @@
 #   |                 | its SPDX line, no old rights-reserved line, no staging host in  |
 #   |                 | any file but Core/CSDKConstants.mqh). A second STEP, not a job: |
 #   |                 | no new required context exists.                                 |
+#   | sdk-behaviour   | FIVE steps, each THE SAME SCRIPT and a gate of its own here     |
+#   |                 | (#36: until then they were local-only):                         |
+#   |                 | tools/test-deal-reporting.sh: the trade report, run rather than |
+#   |                 | read, in both dialects in the simulated terminal. NOTE where    |
+#   |                 | clang++ or python3 is missing; on the runner that is a failure. |
+#   |                 | tools/test-session-continuity.sh (#38, #39): a heartbeat a 409  |
+#   |                 | or a 5xx refused is sent again with its change results, a 409   |
+#   |                 | changing only its sequence; a session started before the first  |
+#   |                 | quote gets its start at that quote.                             |
+#   |                 | tools/test-final-stats.sh (T-55b): POST /robot/end sends the    |
+#   |                 | contract's {reason, final_stats}, and its total_trades is the   |
+#   |                 | session's closed-deal count.                                    |
+#   |                 | tools/test-sdk-identity.sh: one version, written in one place;  |
+#   |                 | the start warning about a shared magic number; the quiet        |
+#   |                 | default log level; every name is the SDK's own.                 |
+#   |                 | tools/test-docs.sh: README.md and docs/ say what the headers do.|
+#   | compiled        | tools/gate-compiled.sh --local — THE SAME SCRIPT: a changed     |
+#   |                 | header has a verdict of MetaEditor's, set as a commit status    |
+#   |                 | (CLAUDE.md, "The compile check"). --local makes a missing       |
+#   |                 | verdict a NOTE here; in CI it is a failure.                     |
 #   | commitlint      | tools/commitlint-job.sh — THE SAME SCRIPT, with the one config  |
 #   |                 | tools/commitlint.config.cjs. CI judges the pull request's title,|
 #   |                 | or on a push the landed commit; never a range. Here it reads    |
@@ -45,8 +65,8 @@
 #   | ci-hygiene      | tools/test-ci-hygiene.sh: the Dependabot cooldown and prefix,   |
 #   |                 | the title-reading commitlint job, no range lint, no credential  |
 #   |                 | kept after checkout, a time limit per job, one commitlint config|
-#   |                 | that the hook reads too, and the pull request template. No CI   |
-#   |                 | job runs it.                                                    |
+#   |                 | that the hook reads too, the pull request template, and no test |
+#   |                 | of the SDK outside a required job. No CI job runs it.           |
 #   | commit-msg-hook | red-proves .githooks/commit-msg: a bad subject must be REFUSED   |
 #   |                 | and a good one accepted. "The file exists" is a claim every      |
 #   |                 | uninstalled hook in this fleet could also make.                 |
@@ -57,34 +77,11 @@
 #   |                 | already makes running it on every workflow edit a standing local |
 #   |                 | duty. ⚠️ If it is ever promoted to a CI job it joins             |
 #   |                 | required-checks `needs:` and this header in the SAME PR.        |
-#   | session-        | tools/test-session-continuity.sh (#38, #39): a heartbeat a 409  |
-#   | continuity      | or a 5xx refused is sent again with its change results, a 409   |
-#   |                 | changing only its sequence; a session started before the first |
-#   |                 | quote gets its start at that quote, so final_stats counts its   |
-#   |                 | trades. Structural, local-only, like final-stats.               |
-#   | final-stats     | tools/test-final-stats.sh — T-55b (trade-feature-wave-1 P18):   |
-#   |                 | POST /robot/end sends the contract's {reason, final_stats}, and |
-#   |                 | final_stats.total_trades is the session's closed-deal count.    |
-#   |                 | A structural read of the headers: no MQL compiler or terminal   |
-#   |                 | runs on a laptop or a runner. Local-only because it is not a    |
-#   |                 | ci.yml job; promoting it joins required-checks `needs:`.        |
-#   | sdk-identity    | tools/test-sdk-identity.sh (SDK v1.5.0): one version — the      |
-#   |                 | define is the only place it is written, the WinINet user agent  |
-#   |                 | and /robot/start's "sdk_version" read it; a started robot shows |
-#   |                 | MAGIC_NUMBER_IN_USE as a user error; the default log level is   |
-#   |                 | TMKR_LOG_ERROR; every macro and function of the headers has an  |
-#   |                 | SDK name. Structural, local-only, like final-stats.             |
-#   | deal-reporting  | tools/test-deal-reporting.sh (SDK v1.6.0): the trade report,    |
-#   |                 | run rather than read. tools/simulator/ translates the SDK to    |
-#   |                 | C++ and runs both dialects in a simulated terminal: without the |
-#   |                 | server's switch a heartbeat is v1.5.0's, byte for byte; with    |
-#   |                 | it, every deal is sent until the server acknowledges it.        |
-#   |                 | Local-only; NOTE where clang++ or python3 is missing.           |
-#   | docs            | tools/test-docs.sh: README.md and docs/ say what the headers    |
-#   |                 | do: names and values, the TMR_SDK_DISABLED switch, every public |
-#   |                 | method in the reference, include paths, quoted messages, links, |
-#   |                 | and after which times the SDK tries again and gives up.         |
-#   |                 | Local-only.                                                     |
+#   | gate-compiled-  | tools/test-gate-compiled.sh: runs tools/gate-compiled.sh on      |
+#   | redproof        | small repositories with a stand-in for GitHub: a change of a     |
+#   |                 | header without a verdict, with one, with a refused one, after a  |
+#   |                 | later commit, merged with main, and landed. Local-only: it is    |
+#   |                 | the gate's own test, not a CI job. Needs jq.                     |
 #   | licence-redproof| tools/test-gate-licence-files.sh: breaks one thing at a time in |
 #   |                 | a scratch copy (each required file removed once, each rule      |
 #   |                 | broken once, the allowed exceptions in both directions) and     |
@@ -149,7 +146,17 @@ gate_secret_defaults() {
 }
 
 # ---------------------------------------------------------------------------
-# Gate 3 — mirror of ci.yml job: commitlint
+# Mirror of ci.yml's jobs sdk-behaviour, one gate for each of its five steps, and compiled.
+# ---------------------------------------------------------------------------
+gate_deal_reporting()     { bash "$ROOT/tools/test-deal-reporting.sh"; }
+gate_session_continuity() { bash "$ROOT/tools/test-session-continuity.sh"; }
+gate_final_stats()        { bash "$ROOT/tools/test-final-stats.sh"; }
+gate_sdk_identity()       { bash "$ROOT/tools/test-sdk-identity.sh"; }
+gate_docs()               { bash "$ROOT/tools/test-docs.sh"; }
+gate_compiled()           { bash "$ROOT/tools/gate-compiled.sh" --local; }
+
+# ---------------------------------------------------------------------------
+# Mirror of ci.yml job: commitlint
 # ---------------------------------------------------------------------------
 gate_commitlint() {
   # nvm is not sourced in non-interactive shells (hub-wide trap) — extend PATH with the
@@ -238,34 +245,14 @@ gate_workflow_lint() { bash "$ROOT/tools/lint-workflows.sh"; }
 gate_ci_hygiene() { bash "$ROOT/tools/test-ci-hygiene.sh"; }
 
 # ---------------------------------------------------------------------------
-# session-continuity — a refused heartbeat, a start before the first quote. LOCAL-ONLY.
-# ---------------------------------------------------------------------------
-gate_session_continuity() { bash "$ROOT/tools/test-session-continuity.sh"; }
-
-# ---------------------------------------------------------------------------
-# final-stats — T-55b, the end-of-session contract read from the headers. LOCAL-ONLY.
-# ---------------------------------------------------------------------------
-gate_final_stats() { bash "$ROOT/tools/test-final-stats.sh"; }
-
-# ---------------------------------------------------------------------------
-# sdk-identity — one version, the start warning, the quiet default. LOCAL-ONLY.
-# ---------------------------------------------------------------------------
-gate_sdk_identity() { bash "$ROOT/tools/test-sdk-identity.sh"; }
-
-# ---------------------------------------------------------------------------
-# deal-reporting — the trade report, both dialects in a simulated terminal. LOCAL-ONLY.
-# ---------------------------------------------------------------------------
-gate_deal_reporting() { bash "$ROOT/tools/test-deal-reporting.sh"; }
-
-# ---------------------------------------------------------------------------
-# docs — the documents say what the headers do. LOCAL-ONLY.
-# ---------------------------------------------------------------------------
-gate_docs() { bash "$ROOT/tools/test-docs.sh"; }
-
-# ---------------------------------------------------------------------------
 # licence-redproof — the licence gate's own test: one break at a time. LOCAL-ONLY.
 # ---------------------------------------------------------------------------
 gate_licence_redproof() { bash "$ROOT/tools/test-gate-licence-files.sh"; }
+
+# ---------------------------------------------------------------------------
+# gate-compiled-redproof — the compile gate's own test, on small repositories. LOCAL-ONLY.
+# ---------------------------------------------------------------------------
+gate_compiled_redproof() { bash "$ROOT/tools/test-gate-compiled.sh"; }
 
 # ---------------------------------------------------------------------------
 # Runner — run ALL gates, summarize, exit non-zero on any failure
@@ -296,16 +283,18 @@ run_gate "gate0"            gate_gate0
 run_gate "sdk-tls-flags"    gate_sdk_tls_flags
 run_gate "session-lifecycle" gate_session_lifecycle
 run_gate "secret-defaults"  gate_secret_defaults
+run_gate "deal-reporting"   gate_deal_reporting
+run_gate "session-continuity" gate_session_continuity
+run_gate "final-stats"      gate_final_stats
+run_gate "sdk-identity"     gate_sdk_identity
+run_gate "docs"             gate_docs
+run_gate "compiled"         gate_compiled
 run_gate "commitlint"       gate_commitlint
 run_gate "commit-msg-hook"  gate_commit_msg_hook
 run_gate "workflow-lint"    gate_workflow_lint
 run_gate "ci-hygiene"       gate_ci_hygiene
-run_gate "session-continuity" gate_session_continuity
-run_gate "final-stats"      gate_final_stats
-run_gate "sdk-identity"     gate_sdk_identity
-run_gate "deal-reporting"   gate_deal_reporting
-run_gate "docs"             gate_docs
 run_gate "licence-redproof" gate_licence_redproof
+run_gate "gate-compiled-redproof" gate_compiled_redproof
 
 printf '\n=== verify-local summary (required-checks mirror + local-only gates) ===\n%s' "$SUMMARY"
 printf '  NOTE = the gate could not run here (never counted as a pass).\n'

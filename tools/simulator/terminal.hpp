@@ -141,7 +141,7 @@ struct Heap
     std::deque<void *> deleted;   // kept for a while: CheckPointer() must not take a new object for a deleted one
     size_t refused = 0;           // there is no memory for an object of this size
 };
-inline Heap &heap() { static Heap h; return h; }
+inline Heap &heap() { static Heap &h = *new Heap; return h; }   // never taken down: Linux's leak check reads it at the end
 class CObject
 {
 public:

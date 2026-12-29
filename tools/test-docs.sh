@@ -21,7 +21,7 @@
 # docs/PROGRAMMER_OBLIGATIONS.md is left out: it is an agreement, and its text is not changed here.
 # The change list above TMKR_SDK_VERSION is left out too: it tells what earlier versions had.
 #
-# Local-only: tools/verify-local.sh runs it and labels it so. Exit 0 = pass, 1 = fail.
+# A step of ci.yml's required job `sdk-behaviour` and a gate of tools/verify-local.sh. Exit 0 = pass, 1 = fail.
 
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

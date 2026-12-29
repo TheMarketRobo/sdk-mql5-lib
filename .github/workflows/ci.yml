@@ -11,7 +11,7 @@
 # sides of one gitlink is deliberate: neither is redundant, because they fire at
 # different moments on different trees.
 #
-# Three substantive jobs + the aggregation context:
+# Five substantive jobs + the aggregation context:
 #   sdk-tls-flags   — the indicator transport may not waive TLS hostname/expiry
 #                     validation (audit state-path SDK-1 / MQL-1, HIGH). Its SECOND step
 #                     is tools/test-session-lifecycle.sh: the SDK, and both transports,
@@ -28,6 +28,15 @@
 #                     new job: no new required context exists, so `required-checks`'s
 #                     `needs:` list and the ruleset are untouched (the precedent is
 #                     MQL52026's ci.yml, where one job carries several gates).
+#   sdk-behaviour   — the other tests of the SDK (#36): what a robot reports of its trades, run in
+#                     the same simulated terminal, and four that read the headers and the
+#                     documents. tools/test-ci-hygiene.sh is red when a test of the SDK has no
+#                     step in a required job.
+#   compiled        — MetaEditor compiled these headers (#36). It is the only MQL compiler and runs
+#                     on a private machine, whose key no job of a public repository may hold. So
+#                     nothing compiles here: tools/gate-compiled.sh reads the verdict that somebody
+#                     who may write to this repository set as a commit status. A change that
+#                     touches no header needs none. How to get one: CLAUDE.md, "The compile check".
 #   commitlint      — conventional-commit gate on what lands: the pull request's title, or on a
 #                     push the landed commit; never a range (tools/commitlint-job.sh).
 #
@@ -101,6 +110,51 @@ jobs:
       - name: Licence, third-party notice and honest docs (gap 17 B2)
         run: bash tools/gate-licence-files.sh
 
+  sdk-behaviour:
+    name: What the SDK sends and says
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false   # reads files only (zizmor `artipacked`)
+
+      - name: What a robot reports of its trades, run in a simulated terminal
+        run: bash tools/test-deal-reporting.sh
+
+      - name: What a session keeps while the network or the terminal is not ready
+        run: bash tools/test-session-continuity.sh
+
+      - name: How a session ends
+        run: bash tools/test-final-stats.sh
+
+      - name: One version, and names of the SDK's own
+        run: bash tools/test-sdk-identity.sh
+
+      - name: The documents say what the headers do
+        run: bash tools/test-docs.sh
+
+  compiled:
+    name: Compiled by MetaEditor
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read        # the commits of the change
+      pull-requests: read   # on a push to main: which pull request landed as this commit
+      statuses: read        # the verdict
+    steps:
+      - name: Checkout, with the history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false   # the repository is public: a fetch needs none
+
+      - name: These headers have a verdict of MetaEditor's
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/gate-compiled.sh
+
   commitlint:
     name: commitlint (conventional commits)
     runs-on: ubuntu-latest
@@ -145,17 +199,25 @@ jobs:
     # green-but-vacuous run happens (delivery-overhaul P1 defect #4).
     name: required-checks
     if: always()
-    needs: [sdk-tls-flags, secret-defaults, commitlint]
+    needs: [sdk-tls-flags, secret-defaults, sdk-behaviour, compiled, commitlint]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Assert every gate succeeded
+        env:
+          R_SDK_TLS_FLAGS: ${{ needs.sdk-tls-flags.result }}
+          R_SECRET_DEFAULTS: ${{ needs.secret-defaults.result }}
+          R_SDK_BEHAVIOUR: ${{ needs.sdk-behaviour.result }}
+          R_COMPILED: ${{ needs.compiled.result }}
+          R_COMMITLINT: ${{ needs.commitlint.result }}
         run: |
           set -u
           fail=0
-          for pair in "sdk-tls-flags:${{ needs.sdk-tls-flags.result }}" \
-                      "secret-defaults:${{ needs.secret-defaults.result }}" \
-                      "commitlint:${{ needs.commitlint.result }}"; do
+          for pair in "sdk-tls-flags:$R_SDK_TLS_FLAGS" \
+                      "secret-defaults:$R_SECRET_DEFAULTS" \
+                      "sdk-behaviour:$R_SDK_BEHAVIOUR" \
+                      "compiled:$R_COMPILED" \
+                      "commitlint:$R_COMMITLINT"; do
             job="${pair%%:*}"; res="${pair##*:}"
             printf '  %-24s %s\n' "$job" "$res"
             [ "$res" = "success" ] || fail=1
