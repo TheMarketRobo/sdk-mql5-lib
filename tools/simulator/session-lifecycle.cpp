@@ -86,7 +86,7 @@ static std::shared_ptr<CTMKR_RobotBase> program;
 static void detach(int reason)   // OnDeinit()
 {
     if(!program) return expect(false, "a program is on the chart, to be taken off");
-    program->on_deinit(reason);
+    deinit(*program, reason);
     program.reset();
     terminal.events.clear();
 }
@@ -346,17 +346,45 @@ CASE(a_termination_the_server_asks_for_removes_the_robot)
 }
 CASE(a_clean_end_closes_the_session)
 {
-    attach_robot();
+    attach_indicator();
     run(90);
     detach(REASON_REMOVE);
     run(120);
-    expect_eq(times("/robot/end"), "90", "one end, when the customer takes the robot off the chart");
+    expect_eq(times("/robot/end"), "90", "one end, when the customer takes the indicator off the chart");
     expect_eq(said("/robot/end", "reason"), "\"user_request\"", "because the customer asked for it");
     expect(!server.active, "the server closed the session");
     expect_eq(terminal.requests.back().path, "/robot/end", "nothing is sent after that");
     expect(terminal.timer == 0, "the timer is off");
     expect(terminal.files.empty(), "no file stays behind");
     expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+static void stopped_by_the_terminal(const std::function<void()> &stop)
+{
+    attach_robot();
+    run(90);
+    stop();
+    run(120);
+    expect(!program, "the robot is off the chart");
+    expect_eq(times("/robot/end"), "", "its end is not sent: MetaTrader sends nothing for a robot that it has told to stop");
+    expect(journal_says("SDK Info: MetaTrader stopped the robot before it could end its session. "
+                        "The platform ends the session by itself within a few minutes."),
+           "the journal says what becomes of the session");
+    expect(!journal_says("SDK Error"), "and does not call it an error");
+    expect(terminal.timer == 0, "the timer is off");
+    expect(terminal.files.empty(), "no file stays behind");
+    expect(terminal.alerts.empty(), "the customer sees no alert");
+}
+CASE(a_robot_that_is_taken_off_the_chart_leaves_its_session_to_the_platform)
+{ stopped_by_the_terminal([] { detach(REASON_REMOVE); }); }
+CASE(a_robot_that_only_removes_itself_does_so_too) { stopped_by_the_terminal([] { ExpertRemove(); handled(); }); }
+CASE(a_robot_whose_end_the_server_refuses_says_so)   // should a terminal send it after all
+{
+    attach_robot();
+    run(90);
+    server.next("/robot/end", Reply{500, "{\"message\":\"Internal Server Error\"}"}, 2);
+    detach(REASON_INITFAILED);
+    expect(journal_says("SDK Error: End session failed. Code: 500"), "with the server's answer");
+    expect(!journal_says("MetaTrader stopped the robot"), "and not that the terminal sent nothing");
 }
 CASE(a_restart_resumes_the_saved_session)
 {
@@ -573,7 +601,7 @@ CASE(an_end_that_did_not_arrive_is_sent_again_with_its_reason)
     server.next("/robot/end", NO_CONNECTION);
     run(3600);
     const std::string why = "\"Connection lost: no heartbeat has succeeded in 180 seconds (4 tries). The last answer was HTTP 503.\"";
-    expect_eq(codes("/robot/end"), "0,200", "the end is sent again when the robot is taken off the chart");
+    expect_eq(codes("/robot/end"), "0,200", "the end is sent again before the robot leaves the chart");
     expect_eq(said("/robot/end", "reason"), "\"error_shutdown\",\"error_shutdown\"", "with the reason it had");
     expect_eq(said("/robot/end", "final_stats.shutdown_reason"), why + "," + why, "in the same words");
     expect(!server.active, "and the session is closed");

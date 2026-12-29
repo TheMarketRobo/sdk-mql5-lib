@@ -54,7 +54,7 @@ private:
     string text_at(CTMKR_JAVal* body, string tmkr_key) const;
     bool   refresh_can_succeed(int http_status, string tmkr_problem) const;
     void   refresh_failed(int http_status, string tmkr_message, string tmkr_body);
-    bool   post_end(string tmkr_token, ENUM_TMKR_END_REASON tmkr_reason, CTMKR_FinalStats* final_stats, string &tmkr_message);
+    int    post_end(string tmkr_token, ENUM_TMKR_END_REASON tmkr_reason, CTMKR_FinalStats* final_stats, string &tmkr_message);
 
 public:
     CTMKR_SessionManager(string api_key, string robot_version_uuid, long magic_number, CTMKR_Context* context);
@@ -589,17 +589,18 @@ bool CTMKR_SessionManager::start_session()
 //| one of the contract's six values; the detail rides in             |
 //| final_stats.shutdown_reason. The token names the session, so no   |
 //| session_id is sent (SDK <= 1.4.4 sent one the server never read). |
-//| Returns whether the server ended it, and says so in tmkr_message. |
+//| Returns the server's answer, 200 when it ended the session and 0  |
+//| when there is none, and says so in tmkr_message.                  |
 //+------------------------------------------------------------------+
-bool CTMKR_SessionManager::post_end(string tmkr_token, ENUM_TMKR_END_REASON tmkr_reason, CTMKR_FinalStats* final_stats,
-                                    string &tmkr_message)
+int CTMKR_SessionManager::post_end(string tmkr_token, ENUM_TMKR_END_REASON tmkr_reason, CTMKR_FinalStats* final_stats,
+                                   string &tmkr_message)
 {
     tmkr_message = "End session failed. No HTTP response.";   // nor a request, when there is no memory for one
     CTMKR_JAVal* payload = new CTMKR_JAVal(TMKR_JA_OBJECT);
-    if(payload == NULL) return false;
+    if(payload == NULL) return 0;
 
     CTMKR_JAVal* reason_val = new CTMKR_JAVal();
-    if(reason_val == NULL) { delete payload; return false; }
+    if(reason_val == NULL) { delete payload; return 0; }
     reason_val.set_string(TMKREndReasonName(tmkr_reason));
     payload.Add("reason", reason_val);
 
@@ -613,14 +614,14 @@ bool CTMKR_SessionManager::post_end(string tmkr_token, ENUM_TMKR_END_REASON tmkr
     delete payload;
 
     // No response object at all (allocation failure) — never dereference it.
-    if(CheckPointer(response) == POINTER_INVALID) return false;
+    if(CheckPointer(response) == POINTER_INVALID) return 0;
 
-    bool tmkr_ended = (response.code == 200);
+    int tmkr_answer = response.code;
     tmkr_message = "Session terminated successfully.";
-    if(!tmkr_ended)
-        tmkr_message = "End session failed. Code: " + (string)response.code + ", Body: " + TmrRedactForLog(response.body);
+    if(tmkr_answer != 200)
+        tmkr_message = "End session failed. Code: " + (string)tmkr_answer + ", Body: " + TmrRedactForLog(response.body);
     delete response;
-    return tmkr_ended;
+    return (tmkr_answer >= 100 && tmkr_answer <= 599) ? tmkr_answer : 0;   // else it is the terminal's own error
 }
 
 //+------------------------------------------------------------------+
@@ -637,7 +638,7 @@ void CTMKR_SessionManager::end_saved_session(string tmkr_token, long tmkr_expira
     CTMKR_FinalStats tmkr_stats;
     tmkr_stats.set_shutdown_reason(tmkr_why);
     string tmkr_message = "";
-    if(post_end(tmkr_token, TMKR_END_NORMAL_SHUTDOWN, GetPointer(tmkr_stats), tmkr_message))
+    if(post_end(tmkr_token, TMKR_END_NORMAL_SHUTDOWN, GetPointer(tmkr_stats), tmkr_message) == 200)
     {
         if(SDKShouldLogInfo()) Print("SDK Info: Saved session: ", tmkr_message);
     }
@@ -666,11 +667,20 @@ bool CTMKR_SessionManager::end_session(ENUM_TMKR_END_REASON tmkr_reason, CTMKR_F
     TMKRFireTerminationStartEvent(0, start_event);
     
     string tmkr_message = "";
-    bool success = post_end(m_context.token_manager.get_token(), tmkr_reason, final_stats, tmkr_message);
+    int  tmkr_answer = post_end(m_context.token_manager.get_token(), tmkr_reason, final_stats, tmkr_message);
+    bool success = (tmkr_answer == 200);
     if(success)
     {
         m_is_active = false;
         if(SDKShouldLogInfo()) Print("SDK Info: ", tmkr_message);
+    }
+    else if(tmkr_answer == 0 && IsStopped() && m_context.is_robot())
+    {
+        // MetaTrader has told the robot to stop, and WebRequest() returns 1003 then without sending anything. That
+        // is so whenever a robot is taken off its chart, and no error. Always printed: until the session has ended
+        // it counts for the license, so the customer can meet it at the next start.
+        Print("SDK Info: MetaTrader stopped the robot before it could end its session. ",
+              "The platform ends the session by itself within a few minutes.");
     }
     else Print("SDK Error: ", tmkr_message);
 

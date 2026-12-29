@@ -98,7 +98,7 @@ everything = "\n".join(
 )
 
 print("1. the end payload")
-post = body(session, r"bool\s+CTMKR_SessionManager::post_end\s*\(")
+post = body(session, r"int\s+CTMKR_SessionManager::post_end\s*\(")
 end = body(session, r"bool\s+CTMKR_SessionManager::end_session\s*\(")
 check(post is not None and end is not None, "CTMKR_SessionManager::post_end and ::end_session are defined")
 post, end = post or "", end or ""

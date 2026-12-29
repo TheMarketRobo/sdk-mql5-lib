@@ -526,13 +526,18 @@ void CTMKR_RobotBase::kill_indicator()
 
 //+------------------------------------------------------------------+
 //| Take this product off its chart. From now on it ignores the SDK's |
-//| events, so the customer is not told a second time.                |
+//| events, so the customer is not told a second time. A robot whose  |
+//| session is still open ends it first (terminate() does nothing     |
+//| when it has ended): after ExpertRemove() MetaTrader sends nothing |
+//| for it any more, not even from OnDeinit().                        |
 //+------------------------------------------------------------------+
 void CTMKR_RobotBase::leave_chart()
 {
     m_leaving = true;
-    if(is_robot_mode()) ExpertRemove();
-    else remove_indicator_from_chart();
+    if(!is_robot_mode()) { remove_indicator_from_chart(); return; }
+    if(CheckPointer(m_sdk_context) != POINTER_INVALID)
+        m_sdk_context.terminate(TMKR_END_NORMAL_SHUTDOWN, "The robot leaves the chart");
+    ExpertRemove();
 }
 
 //+------------------------------------------------------------------+

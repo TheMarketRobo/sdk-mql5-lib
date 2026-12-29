@@ -62,6 +62,9 @@ the readable detail in `final_stats.shutdown_reason`. SDK ≤ 1.4.4 sent that de
 | An indicator that was loaded again cannot go on in the session it had saved | `normal_shutdown` | `Loaded again after the session token had expired`, `… in a new session`, `… with another API key` or `… on another trading account`; every number is 0 |
 | Vendor code calling `m_sdk_context.terminate("<text>")` | `normal_shutdown` | the text |
 
+The three `OnDeinit` rows are for an Indicator, and for a Robot whose `OnInit` failed. Any other Robot has been told to stop by then: see
+[A Robot That MetaTrader Stops](#a-robot-that-metatrader-stops).
+
 **`final_stats`** is a `CTMKR_FinalStats` (`Models/CFinalStats.mqh`, `to_json()`), filled at the end by
 `CTMKR_DataCollectorService::collect_session_stats()` from the session's own trades: those carrying
 the robot's magic number, at or after the session started (server time, recorded by
@@ -316,11 +319,21 @@ The SDK coordinates termination across all communication layers:
 
 **The end fails** (no answer, or any answer but 200):
 - The journal says why
-- The SDK sends the end a second time, with the same reason, when the program is unloaded. The product leaves the chart whatever the server answers
+- The SDK sends the end a second time, with the same reason: a Robot before it leaves the chart, an Indicator when it is unloaded. The product leaves the chart whatever the server answers
 - When that fails too, the server ends the session by itself after a while without heartbeats. Until then the session counts for the license
 
 **The end of an indicator's saved session:**
 - It is sent once, and only while the server still takes the saved token
+
+### A Robot That MetaTrader Stops
+
+When a Robot is taken off its chart, when the terminal closes, or after `ExpertRemove()`, MetaTrader tells it to stop (`IsStopped()` is `true`) before `OnDeinit()` runs. From then on `WebRequest()` returns 1003 at once and sends nothing, so the Robot cannot end its session:
+
+- The journal says `SDK Info: MetaTrader stopped the robot before it could end its session. The platform ends the session by itself within a few minutes.`
+- The server ends the session when it has heard no heartbeat for a while, and gets no final statistics for it
+- Until then the session counts for the license. A Robot that is put on a chart again at once can find no session free, and waits for one: see [All Sessions in Use](robot-start-endpoint-flow.md#all-sessions-in-use)
+
+A Robot that stops by itself ends its session first with `m_sdk_context.terminate("<text>")`. An Indicator sends its requests in another way, which MetaTrader does not stop, so it does end its session when it is taken off its chart.
 
 ### Developer Integration
 
@@ -336,7 +349,7 @@ The SDK automatically terminates in these scenarios:
 - The server refuses to renew the token, for example because the license has expired
 - No heartbeat has succeeded for three intervals, or the token could not be renewed in time
 - A robot cannot use the settings that the start's answer gives it
-- The program is taken off the chart, or the MetaTrader terminal closes
+- An Indicator is taken off the chart, or the MetaTrader terminal closes. (For a Robot see [A Robot That MetaTrader Stops](#a-robot-that-metatrader-stops))
 
 **Termination Status Feedback:**  
 The SDK fires chart events for termination progress: **TMKR_EVENT_TERMINATION_START** (before sending end request) and **TMKR_EVENT_TERMINATION_END** (after response). For server-requested termination it also fires **TMKR_EVENT_TERMINATION_REQUESTED** with reason in sparam (JSON), and the base class calls `on_termination_requested()`. The SDK then takes the product off the chart: an EA with `ExpertRemove()`; an Indicator removes itself, and where the terminal does not allow that it stops in place.
@@ -365,7 +378,7 @@ When the program is unloaded, the SDK stops its timer and frees its objects.
 
 ### Recovery Scenarios
 
-The SDK does not look for the last run's session when a Robot starts: each start is a new session. After a crash of the terminal the last session is still open at the server, which ends it by itself after a while without heartbeats. When the license has no other session free, the start waits for that: see [All Sessions in Use](robot-start-endpoint-flow.md#all-sessions-in-use).
+The SDK does not look for the last run's session when a Robot starts: each start is a new session. After a crash of the terminal, or when the Robot was taken off its chart, the last session is still open at the server, which ends it by itself after a while without heartbeats. When the license has no other session free, the start waits for that: see [All Sessions in Use](robot-start-endpoint-flow.md#all-sessions-in-use).
 
 ## Performance Considerations
 

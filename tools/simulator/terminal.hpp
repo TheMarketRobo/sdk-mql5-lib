@@ -312,6 +312,7 @@ struct Terminal
     bool dlls_allowed = true;           // "Allow DLL imports" in its properties. Off: MetaTrader 4 stops it at its first
                                         // call of a DLL; MetaTrader 5 does not load it, if it imports one
     bool url_allowed = true;            // "Allow WebRequest for listed URL" in the terminal's options has the server's address
+    bool stopped = false;               // it has told the program to stop: see ExpertRemove() and deinit()
     int timer = 0;                      // seconds between two calls of OnTimer(); 0: no timer
     long stop_at = 0;                   // the right time at which the user takes the program off the chart while one of
                                         // its handlers runs; 0: never
@@ -446,7 +447,7 @@ inline uint GetTickCount() { return (uint)terminal.ticks; }   // starts again at
 inline ulong GetTickCount64() { return terminal.ticks; }
 #endif
 inline void Sleep(int ms) { terminal.pass(terminal.indicator ? 1 : ms); }   // an indicator may not sleep, but its loop takes time
-inline bool IsStopped() { return terminal.stop_at && terminal.utc >= terminal.stop_at; }
+inline bool IsStopped() { return terminal.stopped || (terminal.stop_at && terminal.utc >= terminal.stop_at); }
 inline int GetLastError() { return terminal.last_error; }
 #ifdef __MQL5__
 enum { ACCOUNT_MARGIN_MODE = 150, ACCOUNT_CURRENCY_DIGITS, ACCOUNT_FIFO_CLOSE, ACCOUNT_HEDGE_ALLOWED };
@@ -484,7 +485,7 @@ inline bool EventSetTimer(int seconds)
 inline void EventKillTimer() { terminal.timer = 0; }
 inline bool EventChartCustom(long, int id, long number, double real, const string &text)
 { terminal.events.push_back({CHARTEVENT_CUSTOM + id, number, real, StringSubstr(text, 0, terminal.event_text)}); return true; }
-inline void ExpertRemove() { terminal.removed++; }
+inline void ExpertRemove() { terminal.removed++; terminal.stopped = true; }   // the program ends when its handler returns
 inline long ChartID() { return 77; }
 inline void ChartRedraw(long = 0) {}
 inline int ChartIndicatorsTotal(long, int) { return 0; }
@@ -549,6 +550,7 @@ template <class C> int WebRequest(const string &, const string &url, const strin
                                   MqlArray<C> &result, string &result_headers)
 {
     if(terminal.indicator || !terminal.url_allowed) { terminal.last_error = NOT_ALLOWED; return -1; }   // an indicator never is
+    if(IsStopped()) { result.v.clear(); result_headers = ""; return 1003; }   // nothing is sent for a program that has to stop
     Reply reply;
     const std::string body(data.v.begin(), data.v.end());
     const bool answered = call_server(Request{endpoint(url), body, headers.s, url.s.rfind("https://", 0) == 0}, timeout, reply);
@@ -556,6 +558,14 @@ template <class C> int WebRequest(const string &, const string &url, const strin
     if(!answered) { terminal.last_error = reply.fault == NO_CONNECTION ? 5201 : 5202; return -1; }
     result.v.assign(reply.body.begin(), reply.body.end());
     return reply.code;
+}
+
+// OnDeinit(). The terminal has told the program to stop by then, but for one whose OnInit() has failed.
+template <class P> void deinit(P &program, int reason)
+{
+    terminal.stopped = reason != REASON_INITFAILED;
+    program.on_deinit(reason);
+    terminal.stopped = false;   // for the next program on this chart
 }
 
 // wininet.dll, as far as the SDK uses it: a session, a connection and a request, each opened from the one before.

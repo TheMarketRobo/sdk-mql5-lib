@@ -1206,6 +1206,8 @@ virtual void on_termination_requested(string event_json) override
 
 An override does not keep the product on the chart. The SDK takes it off by itself at its next step, at most about a second after your method returns, so finish the cleanup inside the method.
 
+To stop the EA yourself, for example after a daily loss limit, call `m_sdk_context.terminate("Daily loss limit reached")` and not `ExpertRemove()`: MetaTrader sends nothing for an EA after `ExpertRemove()`, so its session would stay open for a few minutes and count for the license ([API reference](API_REFERENCE.md#ending-the-session-yourself)).
+
 ---
 
 ## 9. Step-by-Step: Wiring Up the MQL4/MQL5 Event Handlers
@@ -1258,7 +1260,7 @@ void OnDeinit(const int reason)
 {
     if(CheckPointer(g_robot) != POINTER_INVALID)
     {
-        // Gracefully end session and report final stats
+        // Ends the session, if MetaTrader still lets the EA send something
         g_robot.on_deinit(reason);
 
         // Free memory
@@ -1480,7 +1482,9 @@ Understanding the SDK lifecycle helps with debugging. The flow below is for **Ex
     │
     ├─ 1. POST /robot/end → Server
     │     ├─ Send: reason, final_stats
-    │     └─ Receive: confirmation
+    │     ├─ Receive: confirmation
+    │     └─ An EA that MetaTrader has told to stop can send nothing:
+    │        the platform ends its session within a few minutes
     ├─ 2. Kill timer
     └─ 3. Session ENDED
 

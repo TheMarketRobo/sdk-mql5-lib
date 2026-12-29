@@ -107,6 +107,8 @@ virtual void on_deinit(const int reason)
 
 **Description:** Ends the session and cleans up SDK resources. An Indicator that the terminal unloads only to load it again (another timeframe, symbol or input, a new compilation, a template) saves its session instead and goes on in it. Taken off the chart, or on another trading account, it ends its session.
 
+A Robot that MetaTrader has told to stop cannot end its session here. The terminal sends nothing for it any more, whether somebody took it off the chart or its own code called `ExpertRemove()`. The journal says so, and the platform ends the session by itself within a few minutes. Until then the session counts for the license. A Robot that stops by itself avoids that with [`terminate()`](#ending-the-session-yourself).
+
 ---
 
 #### on_timer
@@ -434,7 +436,7 @@ if(CheckPointer(m_sdk_context) != POINTER_INVALID)
     m_sdk_context.terminate("Daily loss limit reached");
 ```
 
-The customer reads your text in an alert, the server gets it with the end of the session, and the SDK takes the product off the chart at its next step. If your product must also compile without the SDK, put the call between `#ifdef TMKR_SDK_ENABLED` and `#endif` ([Building without the SDK](README.md#building-without-the-sdk-tmr_sdk_disabled)).
+The customer reads your text in an alert, the server gets it with the end of the session, and the SDK takes the product off the chart at its next step. A Robot must not call `ExpertRemove()` for that: MetaTrader sends nothing for it afterwards, so its session stays open and counts for the license until the platform ends it. If your product must also compile without the SDK, put the call between `#ifdef TMKR_SDK_ENABLED` and `#endif` ([Building without the SDK](README.md#building-without-the-sdk-tmr_sdk_disabled)).
 
 ---
 
@@ -927,7 +929,7 @@ enum ENUM_TMKR_HEARTBEAT_STATE
 - **A token refresh fails:** It is tried again every 30 seconds, until 300 seconds after the token's end. A refresh that the server refuses ends the session at once, with the server's reason (`TMKR-6002`).
 - **All sessions of the licence are in use at the start:** The start is tried again every 60 seconds for 7 minutes (`TMKR-4004`).
 - **The start gets no answer:** A Robot does the same (`TMKR-3020`). An Indicator leaves the chart at once.
-- **Robots** leave the chart with `ExpertRemove()`.
+- **Robots** leave the chart with `ExpertRemove()`, after the end of their session was sent.
 - **Indicators** leave it with `ChartIndicatorDelete()`. When the terminal does not take the indicator off (this happens on MQL4), the SDK stops it in place: it hides all draws, blocks `OnCalculate`, renames it to "TMR: DISABLED" and writes a kill file, so that it cannot restart on a timeframe change. The user then removes it from the chart.
 - Invalid configurations are rejected with detailed messages. A Robot that cannot use the settings the server sends at the start does not start (`TMKR-9010`).
 

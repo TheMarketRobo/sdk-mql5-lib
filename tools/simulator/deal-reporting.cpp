@@ -48,6 +48,7 @@ public:
     int terminations = 0;
     Robot() : CTMKR_RobotBase("11111111-2222-3333-4444-555555555555"_s, new Config()) {}
     void on_termination_requested(string) override { terminations++; }
+    void stop() { m_sdk_context->terminate("done"_s); }   // a robot ends its session before it leaves the chart
 };
 static void beat(Robot &robot, long seconds = 61)   // the clocks move, the timer fires, the chart delivers its events
 {
@@ -619,7 +620,7 @@ static void the_totals()   // of POST /robot/end, worked out by hand; v1.5.0 sen
 #endif
     close_trade(70, MAGIC + 1).profit = 1000;
     terminal.server_time = start + 100;
-    robot.on_deinit(REASON_REMOVE);
+    robot.stop();
     expect(last_body("/robot/end").find("\"final_stats\":" + totals) != std::string::npos,
            "not " + totals + "\n        but " + last_body("/robot/end"));
 }
@@ -644,7 +645,7 @@ static void the_ends()
     expect(tested.on_init(""_s, MAGIC) == INIT_SUCCEEDED, "starts without a key");
     close_trade(1);
     beat(tested);
-    tested.on_deinit(REASON_REMOVE);
+    deinit(tested, REASON_REMOVE);
     expect(terminal.requests.empty() && terminal.history_reads == 0, "no request, no history");
 }
 static size_t the_largest_body()
@@ -768,7 +769,7 @@ static std::vector<std::string> a_session(unsigned long seed, bool report)
         terminal.equity = terminal.balance + (double)pick(-90, 90);
         beat(robot, pick(1, 90));
     }
-    robot.on_deinit(REASON_REMOVE);
+    robot.stop();
     log.push_back(std::to_string(changes_made) + " changes made");
     return log;
 }

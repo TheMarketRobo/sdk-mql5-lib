@@ -353,6 +353,7 @@ An alert of the SDK starts with a code. `https://themarketrobo.com/problems/<cod
 
 **"Maximum concurrent sessions reached"** (`TMKR-4004`)
 - Stop the product on the other chart or terminal that uses the same license
+- An EA that was taken off its chart a moment ago still has its session: MetaTrader does not let it end the session any more, and the platform does so within a few minutes
 - Or wait: the SDK tries the start again every 60 seconds for 7 minutes, and a session that nobody ended closes by itself in that time
 
 **"Connection lost"** (`TMKR-4002`)

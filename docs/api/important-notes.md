@@ -115,8 +115,10 @@ The SDK sends requests to the following paths **relative to the base URL** (no l
 1. Build payload: reason, final_stats (CFinalStats: total_trades, winning_trades, losing_trades, total_pnl, max_drawdown, session_duration_minutes, last_error, shutdown_reason)
 2. Fire termination start event; send POST to `/robot/end` with Bearer token
 3. On success: mark session inactive
-4. Fire termination end event; its `success` says whether the server confirmed the end. An end that failed is sent a second time, with the same reason, when the program is unloaded
+4. Fire termination end event; its `success` says whether the server confirmed the end. An end that failed is sent a second time, with the same reason: by a Robot before it leaves the chart, by an Indicator when it is unloaded
 5. Clear all SDK state
+
+A Robot that MetaTrader has told to stop sends no end, because the terminal sends nothing for it any more: see [A Robot That MetaTrader Stops](robot-end-endpoint-flow.md#a-robot-that-metatrader-stops).
 
 ---
 
