@@ -14,6 +14,8 @@
 #   7. Links. Each one leads to a file, and its #part to a heading there.
 #   8. Failures. The documents name the times after which the SDK tries again and gives up, and those
 #      are the headers' times.
+#   9. The agreement. No document says that using the SDK is consent to one: the SDK's licence asks for
+#      none, and the Programmer Obligations bind the vendors who accepted them.
 #
 # docs/PROGRAMMER_OBLIGATIONS.md is left out: it is an agreement, and its text is not changed here.
 # The change list above TMKR_SDK_VERSION is left out too: it tells what earlier versions had.
@@ -287,6 +289,14 @@ for path, facts in {
     check(not lacks, f"{path} says it", lacks)
 invented = [f"{place} {m.group()}" for place, m in find(r"(?i)exponential[- ]backoff|circuit breaker|crash_recovery", text)]
 check(not invented, "no document names a way to try again that the SDK does not have", invented)
+
+print("9. the agreement")
+CONSENT = r"(?i)\bby (?:using|downloading|installing|including|compiling)\b[^.\n]*\b(?:agree|accept|consent|bound|comply)"
+consent = [f"{place} {m.group()}" for place, m in find(CONSENT, everywhere)]
+check(not consent, f"no document says that using the SDK is consent ({len(consent)} do)", consent)
+follows = [str(p) for p in map(Path, ("README.md", "docs/README.md", "docs/SDK_INTEGRATION_BOOKLET.md"))
+           if not re.search(r"\]\((?:docs/)?PROGRAMMER_OBLIGATIONS\.md\)[^.]*which the vendor accepted when joining", text[p])]
+check(not follows, "the documents that send a vendor to the Programmer Obligations say when they were accepted", follows)
 
 if failures:
     print(f"docs: FAIL — {len(failures)} check(s) failed")

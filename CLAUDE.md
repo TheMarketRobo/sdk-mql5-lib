@@ -122,7 +122,8 @@ When the SDK starts to use a terminal function the simulator lacks, `clang++` na
 `terminal.hpp`.
 And so is `docs`, `tools/test-docs.sh`, which holds `README.md` and `docs/` to the headers: names and
 their values, the `TMR_SDK_DISABLED` switch, every public method in the reference, include paths,
-quoted messages, links, and after which times the SDK tries again and gives up. **A renamed method, a
+quoted messages, links, and after which times the SDK tries again and gives up. It also refuses a
+sentence that makes using the SDK consent to an agreement. **A renamed method, a
 changed default or a reworded message is a change of the documents too, in the same commit.**
 And so is `licence-redproof`, `tools/test-gate-licence-files.sh`
 (gap 17 B2): it copies the tree to a scratch repo and breaks one thing at a time — each file the

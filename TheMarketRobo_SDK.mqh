@@ -15,8 +15,9 @@
  *
  * Include this file in your Expert Advisor or Custom Indicator to access all SDK functionality.
  *
- * @note Programmer obligations: By using this SDK you must comply with the Programmer Obligations
- *       (see docs/PROGRAMMER_OBLIGATIONS.md). You must not include any name, link, or
+ * @note Programmer obligations: A product distributed through TheMarketRobo follows the Programmer
+ *       Obligations (see docs/PROGRAMMER_OBLIGATIONS.md), which the vendor accepted when joining.
+ *       You must not include any name, link, or
  *       address that redirects the customer to the vendor or any third party; the product must
  *       always be identified as The Market Robo with the sole URL https://www.themarketrobo.com/.
  *       You must not implement any function or behaviour that triggers after a certain time or
