@@ -28,7 +28,8 @@
 #                     new job: no new required context exists, so `required-checks`'s
 #                     `needs:` list and the ruleset are untouched (the precedent is
 #                     MQL52026's ci.yml, where one job carries several gates).
-#   commitlint      — conventional-commit gate (PR range; pushed head otherwise).
+#   commitlint      — conventional-commit gate on what lands: the pull request's title, or on a
+#                     push the landed commit; never a range (tools/commitlint-job.sh).
 #
 # There is deliberately NO `sdk-version-consistency` job here: three of that gate's four
 # assertion sites (the CLAUDE.md claim, `.release-please-manifest.json`, the release tag)
@@ -105,13 +106,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Checkout (full history — range lint)
+      - name: Checkout (one commit is enough)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # The whole range is fetched HERE; nothing after this step talks to the
-          # network, so the token need not be left behind (zizmor `artipacked`).
-          fetch-depth: 0
-          persist-credentials: false
+          persist-credentials: false   # reads one commit only (zizmor `artipacked`)
 
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -130,31 +128,14 @@ jobs:
           restore-keys: |
             sdk-mql5-lib-npm-${{ runner.os }}-
 
-      - name: Lint commit messages
-        # Installed into the WORKSPACE (not an `npx -p` sandbox): commitlint resolves
-        # `-x` extends from the process cwd, so a sandbox-only install dies with
-        # MODULE_NOT_FOUND — a trap the wrapper repo already paid for once.
-        #
-        # Every `${{ }}` is read through `env:` rather than interpolated into the script
-        # body (zizmor `template-injection`). Actions substitutes an expression into
-        # `run:` as raw TEXT before bash parses it, so a value carrying a quote or a `;`
-        # becomes shell syntax. These three are an event name and two shas — not
-        # attacker-controlled today — but "this field happens to be hex" is a property
-        # of the field, not of the pattern, and the pattern is what gets copied.
+      # What lands: the pull request's title, as it is and with the " (#N)" that the squash adds; on a
+      # push to main, the landed commit. Never a range. The script is a byte copy of hub's and
+      # installs commitlint beside a copy of tools/commitlint.config.cjs. The title is anybody's
+      # text, so it travels through `env:`.
+      - name: Lint the title, or the landed commit
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -u
-          npm install --no-save --no-audit --no-fund --loglevel=error \
-            @commitlint/cli@19 @commitlint/config-conventional@19
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            npx --no-install commitlint -x @commitlint/config-conventional \
-              --from "$PR_BASE_SHA" --to "$PR_HEAD_SHA" --verbose
-          else
-            npx --no-install commitlint -x @commitlint/config-conventional --last --verbose
-          fi
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: bash tools/commitlint-job.sh
 
   required-checks:
     # The single context the branch ruleset requires (added to `main-protection` by

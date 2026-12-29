@@ -12,4 +12,5 @@ aggregator: required-checks
 needs: sdk-tls-flags,secret-defaults,commitlint
 conditional_needs:
 ruleset_contexts: required-checks
-ruleset_read: 2026-09-16 UTC (read live from GitHub on 2026-09-16)
+ruleset_integrations: required-checks=15368
+ruleset_read: 2026-12-29 UTC (read live from GitHub on 2026-12-29)

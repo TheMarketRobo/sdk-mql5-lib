@@ -3,8 +3,9 @@
 # (ci-cd-hardening P13, ledger L-13. Install: bash tools/install-hooks.sh)
 #
 # The RULES live once, in tools/commit-msg.sh — a byte-identical copy of hub's
-# scripts/templates/commit-msg.sh. This file is the thin per-repo shim that supplies the
-# vocabulary, which is the only thing that legitimately differs between repos.
+# scripts/templates/commit-msg.sh. This file is the thin per-repo shim that hands it the
+# vocabulary, read from tools/commitlint.config.cjs: the one commitlint config, which CI's
+# `commitlint` job reads too.
 # 🚫 Never fork the rules into this file: tools/verify-local.sh `cmp`s the template
 # against hub's master (gate0_assert_template), and a forked rule set is drift by
 # definition.
@@ -22,21 +23,23 @@
 # always UTF-8, written by git) and writes nothing at all.
 #
 # ── WHY IT IS WORTH HAVING HERE ──────────────────────────────────────────────────────
-# This repo's `commitlint` job is inside `required-checks` (ci-cd-hardening P13), and a
-# red aggregator here blocks the SDK change, which blocks the wrapper's pointer bump,
-# which blocks the release. Found at `git commit` time it costs one re-word.
+# A branch's own commits do not land (CI lints the pull request's title, and on `main` the
+# landed commit), so this is where a bad subject or a 101-column body line is caught while it
+# is still cheap to fix, before it is copied into a title or a squash body.
 
 set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
 ROOT="$(git rev-parse --show-toplevel)"
 
-# This repo's REAL vocabulary. `.github/dependabot.yml` sets `commit-message.prefix: chore`.
-# Releases here are tags cut by hand from the wrapper's release-please flow, so no bot
-# subject other than Dependabot's reaches this repo.
-# Kept equal to the conventional set the CI job's `@commitlint/config-conventional`
-# enforces: this repo pins no custom type-enum, so adding a type here alone would let a
-# commit through the hook and red the PR.
-export COMMIT_MSG_TYPES="build chore ci docs feat fix perf refactor revert style test"
+# The types are the config's `type-enum`, so the hook accepts exactly what CI's job accepts.
+# `.github/dependabot.yml` writes `chore(deps): …`, and no other bot writes a subject here.
+COMMIT_MSG_TYPES="$(awk "/'type-enum'/{f = 1} f; f && /]]/{exit}" "$ROOT/tools/commitlint.config.cjs" |
+  grep -oE "'[a-z0-9-]+'" | grep -vxE "'(type-enum|always)'" | tr -d "'" | tr '\n' ' ')"
+[ -n "$COMMIT_MSG_TYPES" ] || {
+  echo "commit-msg: no type-enum found in tools/commitlint.config.cjs; refusing to guess." >&2
+  exit 1
+}
+export COMMIT_MSG_TYPES
 
 exec bash "$ROOT/tools/commit-msg.sh" "$@"

@@ -60,7 +60,7 @@ two source gates are **the same scripts CI runs**, not transcriptions of them:
 |---|---|---|
 | `sdk-tls-flags` | two steps, one script each: `tools/gate-sdk-tls-flags.sh`, then `tools/test-session-lifecycle.sh` | Step 1: `TMKR_INSECURE_TLS_DEBUG` is `#define`d nowhere, and every `IGNORE_CERT` mention sits inside a guard region or a comment. This is the SDK-1/MQL-1 defect: `CWinINetHttpService` once set `INTERNET_FLAG_IGNORE_CERT_CN_INVALID \| _DATE_INVALID` unconditionally, so every request — each carrying the vendor API key and the session token — accepted any CA-issued certificate for any hostname. Step 2: the life of a session, run rather than read, in both dialects (see `session-lifecycle` below). A second *step* of an existing job, so there is no new required context |
 | `secret-defaults` | two steps, one script each: `tools/gate-secret-defaults.sh`, then `tools/gate-licence-files.sh` | Step 1: no credential-shaped `input string` default (or `.chr`/`.set` profile value) is non-empty; it scans by **name shape**, not by path, so the next site cannot be added silently. Step 2 (gap 17 B2): `LICENSE` exists and its SHA-256 equals the pin in `tools/licence.sha256`; `THIRD-PARTY-NOTICES.md` and the `Services/CWinINetHttpService.mqh` header both carry the upstream copyright line; every tracked `.mqh` carries the holder line and one SPDX line, `// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception`, in its first 12 lines (`Services/CWinINetHttpService.mqh`, which adapts an MIT-licensed file, must carry `MIT AND Apache-2.0 WITH LLVM-exception` instead, and no other file may; the generated `Core/CSDKErrorCatalog.generated.mqh` is a named, shrink-only exemption: aws owns its generator, and the row must go once the generator emits the line); no tracked file carries the old rights-reserved line; no tracked file but `Core/CSDKConstants.mqh` names the retired staging host. A second *step* of an existing job, so there is no new required context |
-| `commitlint` | the packages ci.yml installs, config pinned at `tools/commitlint.config.cjs`, over `merge-base(origin/main)..HEAD`. An **empty** range reports `NOTE`, never `PASS` |
+| `commitlint` | `tools/commitlint-job.sh`, a byte copy of hub's, with `tools/commitlint.config.cjs` | What lands is conventional: the pull request's title, also with the squash's ` (#N)`, or on a push to `main` the landed commit; never a range. Locally it reads `HEAD`'s message, or the title you pass: `PR_TITLE='fix(ci): …' bash tools/verify-local.sh` |
 
 There is deliberately **no `sdk-version-consistency` job here**: three of that gate's four assertion
 sites (the `CLAUDE.md` claim, `.release-please-manifest.json`, the release tag) live in the wrapper
@@ -90,11 +90,15 @@ of the submodule at once. (Measured 2026-09-06; recovery is `git config --unset
 extensions.worktreeConfig`.) `tools/install-hooks.sh` detects the submodule case and writes
 `--local` instead — this is why it is a script and not one `git config` line.
 
-`tools/commit-msg.sh`, `tools/lint-workflows.sh` and `tools/lib/verify-local-gate0.sh` are
-**byte-identical copies** of hub's masters; `verify-local.sh`'s `gate0` `cmp`s all three. 🚫 Fix a
-bug in hub and re-copy — never in place. The verb also red-proves the hook (a bad subject must be
-REFUSED) and runs `tools/lint-workflows.sh` (`actionlint` + `zizmor --pedantic` against the
-shrink-only `.github/zizmor-baseline.txt`); both are local-only and labelled as such in its header.
+`tools/commit-msg.sh`, `tools/commitlint-job.sh`, `tools/lint-workflows.sh`,
+`tools/lib/verify-local-gate0.sh` and `.github/pull_request_template.md` are **byte-identical copies**
+of hub's masters; `verify-local.sh`'s `gate0` `cmp`s all five. 🚫 Fix a bug in hub and re-copy — never
+in place. The hook takes its types from `tools/commitlint.config.cjs`, the one commitlint config, which
+CI's job reads too. The verb also red-proves the hook (a bad subject must be REFUSED), runs
+`tools/lint-workflows.sh` (`actionlint` + `zizmor --pedantic` against the shrink-only
+`.github/zizmor-baseline.txt`) and runs `ci-hygiene`, `tools/test-ci-hygiene.sh` (#51): the Dependabot
+cooldown, the title-reading `commitlint` job, no credential kept after a checkout, a time limit per job,
+and the other rows of its header. All three are local-only and labelled as such in its header.
 So is `session-continuity`, `tools/test-session-continuity.sh` (#38, #39): a heartbeat refused with
 a 409 or a 5xx is kept and sent again with the change results it carries, a 409 changing only its
 sequence number (deleting it made the robot apply a config or symbol change twice), and a session

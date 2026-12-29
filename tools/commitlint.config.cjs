@@ -1,7 +1,11 @@
-// Pinned mirror of ci.yml's commitlint ruleset. ci.yml runs:
-//   npx --no-install commitlint -x @commitlint/config-conventional ...
-// This file is the config-file form of that `-x` flag — keep them equivalent
-// (change one only with the other, same PR; see tools/verify-local.sh header).
-// verify-local.sh copies this file next to its throwaway npm install so the
-// `extends` resolves against the packages installed there.
-module.exports = { extends: ["@commitlint/config-conventional"] };
+// The one commitlint config. CI's `commitlint` job lints what lands with it (tools/commitlint-job.sh),
+// and the commit-msg hook takes its types from the list below (.githooks/commit-msg).
+// The types are @commitlint/config-conventional's own, written out so the hook can read them.
+module.exports = {
+  extends: ["@commitlint/config-conventional"],
+  rules: {
+    'type-enum': [2, 'always', [
+      'build', 'chore', 'ci', 'docs', 'feat', 'fix', 'perf', 'refactor', 'revert', 'style', 'test',
+    ]],
+  },
+};

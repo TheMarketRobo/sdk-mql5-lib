@@ -13,11 +13,15 @@ version: 2
 # Actions-only: this is an MQL5 header SDK with no package manifest. The actions it
 # tracks are the three in .github/workflows/ci.yml, all SHA-pinned with a `# vN`
 # trailing comment so Dependabot can still recognise and bump them.
+#
+# A release waits seven days before a pull request offers it (`cooldown`), so a bad one has time to
+# be pulled. Security updates do not wait.
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly, day: monday }
     open-pull-requests-limit: 5
+    cooldown: { default-days: 7 }
     commit-message: { prefix: chore, include: scope }
     groups:
       actions-minor-patch:

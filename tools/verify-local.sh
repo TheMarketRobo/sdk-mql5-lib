@@ -33,16 +33,20 @@
 #   |                 | its SPDX line, no old rights-reserved line, no staging host in  |
 #   |                 | any file but Core/CSDKConstants.mqh). A second STEP, not a job: |
 #   |                 | no new required context exists.                                 |
-#   | commitlint      | gate_commitlint() — the same packages ci.yml installs           |
-#   |                 | (@commitlint/cli@19 + @commitlint/config-conventional@19) in a  |
-#   |                 | throwaway dir, config pinned at tools/commitlint.config.cjs      |
-#   |                 | (file-form of ci.yml's "-x @commitlint/config-conventional"),    |
-#   |                 | linting merge-base(origin/main)..HEAD (the PR range). An EMPTY   |
-#   |                 | range reports NOTE, never PASS — see gate 0 below.               |
+#   | commitlint      | tools/commitlint-job.sh — THE SAME SCRIPT, with the one config  |
+#   |                 | tools/commitlint.config.cjs. CI judges the pull request's title,|
+#   |                 | or on a push the landed commit; never a range. Here it reads    |
+#   |                 | HEAD's message, or the title you will open with:                |
+#   |                 | PR_TITLE='fix(ci): …' bash tools/verify-local.sh.               |
 #
 # NOT MIRRORED — local-only, and labelled as such on purpose:
 #
-#   | gate 0          | the three copied templates are byte-identical to hub's masters. |
+#   | gate 0          | the files copied from hub's masters are byte-identical to them. |
+#   | ci-hygiene      | tools/test-ci-hygiene.sh: the Dependabot cooldown and prefix,   |
+#   |                 | the title-reading commitlint job, no range lint, no credential  |
+#   |                 | kept after checkout, a time limit per job, one commitlint config|
+#   |                 | that the hook reads too, and the pull request template. No CI   |
+#   |                 | job runs it.                                                    |
 #   | commit-msg-hook | red-proves .githooks/commit-msg: a bad subject must be REFUSED   |
 #   |                 | and a good one accepted. "The file exists" is a claim every      |
 #   |                 | uninstalled hook in this fleet could also make.                 |
@@ -116,12 +120,15 @@ HUB="$ROOT/../../.."
 
 # ---------------------------------------------------------------------------
 # Gate 0 — template integrity. No lockfile check: this repo has no package manifest
-# (the commitlint packages are installed by version into a throwaway dir).
+# (tools/commitlint-job.sh installs commitlint by version into a throwaway dir).
 # ---------------------------------------------------------------------------
 gate_gate0() {
   local rc=0
   gate0_assert_template tools/lint-workflows.sh         "$HUB/scripts/templates/lint-workflows.sh" || rc=1
   gate0_assert_template tools/commit-msg.sh             "$HUB/scripts/templates/commit-msg.sh"     || rc=1
+  gate0_assert_template tools/commitlint-job.sh         "$HUB/scripts/templates/commitlint-job.sh" || rc=1
+  gate0_assert_template .github/pull_request_template.md \
+    "$HUB/scripts/templates/pull_request_template.md" || rc=1
   gate0_assert_template tools/lib/verify-local-gate0.sh "$HUB/scripts/lib/verify-local-gate0.sh"   || rc=1
   return $rc
 }
@@ -153,32 +160,13 @@ gate_commitlint() {
     return 1
   fi
 
-  # An EMPTY range is a NOTICE, never a PASS: `commitlint --from X --to X` exits 0
-  # because there is nothing to lint, and reporting PASS from that claims a gate ran
-  # when nothing did. rc 3 propagates to the runner as NOTE.
-  gate0_commitlint_range origin/main
-  local range_rc=$?
-  [ "$range_rc" -eq 0 ] || return "$range_rc"
-
-  local base tmp rc
-  base="$(git merge-base origin/main HEAD)" || return 1
-  tmp="$(mktemp -d)" || return 1
-  echo "linting range: ${base}..HEAD"
-  echo "installing @commitlint/cli@19 + @commitlint/config-conventional@19 (throwaway: $tmp)"
-  if ! (cd "$tmp" && npm install --no-save --no-audit --no-fund --loglevel=error \
-        @commitlint/cli@19 @commitlint/config-conventional@19); then
-    rm -rf "$tmp"
-    echo "ERROR: npm install of commitlint failed."
-    return 1
+  # CI judges the pull request's title, which does not exist before the pull request does,
+  # so say which text this run judges.
+  if [ -z "${PR_TITLE:-}" ]; then
+    echo "commitlint: no PR_TITLE given, so this reads HEAD's message. CI reads the pull request's"
+    echo "  title: PR_TITLE='fix(ci): …' bash tools/verify-local.sh judges the one you will open with."
   fi
-  # The pinned config is copied NEXT TO the throwaway node_modules so its `extends`
-  # resolves against the packages installed there.
-  cp "$ROOT/tools/commitlint.config.cjs" "$tmp/commitlint.config.cjs" || { rm -rf "$tmp"; return 1; }
-  "$tmp/node_modules/.bin/commitlint" --config "$tmp/commitlint.config.cjs" \
-    --from "$base" --to HEAD --verbose
-  rc=$?
-  rm -rf "$tmp"
-  return $rc
+  bash "$ROOT/tools/commitlint-job.sh"
 }
 
 # ---------------------------------------------------------------------------
@@ -245,6 +233,11 @@ gate_commit_msg_hook() {
 gate_workflow_lint() { bash "$ROOT/tools/lint-workflows.sh"; }
 
 # ---------------------------------------------------------------------------
+# ci-hygiene — what a later edit of .github could quietly undo. LOCAL-ONLY.
+# ---------------------------------------------------------------------------
+gate_ci_hygiene() { bash "$ROOT/tools/test-ci-hygiene.sh"; }
+
+# ---------------------------------------------------------------------------
 # session-continuity — a refused heartbeat, a start before the first quote. LOCAL-ONLY.
 # ---------------------------------------------------------------------------
 gate_session_continuity() { bash "$ROOT/tools/test-session-continuity.sh"; }
@@ -287,8 +280,8 @@ run_gate() { # <display-name> <function>
   "$fn"
   rc=$?
   dt=$(( SECONDS - t0 ))
-  # rc 3 is a NOTICE: the gate had nothing to lint, or a tool it needs is not installed. That is
-  # neither a pass nor a failure. Printing it as its own verdict is the point — a summary that says
+  # rc 3 is a NOTICE: a tool the gate needs is not installed here. That is neither a pass nor a
+  # failure. Printing it as its own verdict is the point — a summary that says
   # PASS for a gate that examined nothing is the defect this whole file guards against.
   case "$rc" in
     0) verdict="PASS" ;;
@@ -306,6 +299,7 @@ run_gate "secret-defaults"  gate_secret_defaults
 run_gate "commitlint"       gate_commitlint
 run_gate "commit-msg-hook"  gate_commit_msg_hook
 run_gate "workflow-lint"    gate_workflow_lint
+run_gate "ci-hygiene"       gate_ci_hygiene
 run_gate "session-continuity" gate_session_continuity
 run_gate "final-stats"      gate_final_stats
 run_gate "sdk-identity"     gate_sdk_identity
@@ -314,7 +308,7 @@ run_gate "docs"             gate_docs
 run_gate "licence-redproof" gate_licence_redproof
 
 printf '\n=== verify-local summary (required-checks mirror + local-only gates) ===\n%s' "$SUMMARY"
-printf '  NOTE = the gate had nothing to examine or could not run here (never counted as a pass).\n'
+printf '  NOTE = the gate could not run here (never counted as a pass).\n'
 if [ "$OVERALL" -ne 0 ]; then
   echo "RESULT: FAIL — at least one required gate did not pass."
   exit 1
