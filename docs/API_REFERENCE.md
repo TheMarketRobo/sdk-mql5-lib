@@ -837,7 +837,7 @@ Defined in `Core/CSDKConstants.mqh`:
 #define TMKR_MAX_HEARTBEAT_INTERVAL 300            // Max heartbeat interval (seconds)
 #define TMKR_DEFAULT_MAX_HEARTBEAT_FAILURE_INTERVALS 3  // Intervals without a heartbeat that succeeds, before removal
 
-// Trade report (since v1.6.0): the most one heartbeat carries
+// Trade report (since v1.6.0): the most one heartbeat carries. The end of a session carries as many deals at most
 #define TMKR_MAX_DEALS_PER_HEARTBEAT 50
 #define TMKR_MAX_POSITIONS_PER_HEARTBEAT 200
 

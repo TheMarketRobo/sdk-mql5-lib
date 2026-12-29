@@ -29,12 +29,13 @@ class CTMKR_Context;
  *
  * ## Trade report (v1.6.0)
  * Off until the server asks. Every 200 answer, to /robot/start and to a heartbeat, sets the switch
- * (one that ends the session is not read further): `telemetry: { "deals": true }` turns the report
+ * (also the one that ends the session): `telemetry: { "deals": true }` turns the report
  * on; false, absent or anything else turns it off, and then nothing extra is read or sent. While it
  * is on, a robot's heartbeat carries both arrays. The deals are the lowest tickets not stored yet, at
  * most TMKR_MAX_DEALS_PER_HEARTBEAT, so one that is not acknowledged by its ticket goes out again.
  * Apart from the two arrays a robot sends exactly what it sends with the report off, also when
- * heartbeats fail: see pause_trade_report().
+ * heartbeats fail: see pause_trade_report(). The deals that no heartbeat brings any more go with
+ * /robot/end, when the server says that it takes them there: see add_last_deals().
  *
  * ## A heartbeat that fails
  * Every try counts for the pace, whatever becomes of it: the next one goes out one interval later.
@@ -60,12 +61,15 @@ private:
     bool m_waiting_for_confirmation;
 
     bool m_report_trades;    // the last answer asked for this robot's trades
+    bool m_deals_at_end;     // and said that the server takes the last ones with /robot/end
     long m_stored_deals[];   // the deal tickets the server has acknowledged, ascending
     long m_sent_deals[];     // the deal tickets in the pending heartbeat, ascending
     datetime m_deals_since;  // the session's start in trade server time; 0 until the first trade report
     uint m_started_tick;     // GetTickCount() at the same moment
     
     string get_iso_timestamp();
+    bool can_report_trades();
+    void add_deals(CTMKR_JAVal* tmkr_payload, long &tmkr_sent[], bool tmkr_even_none);
     void add_trades(CTMKR_JAVal* tmkr_payload);
 
 public:
@@ -84,6 +88,8 @@ public:
     bool handle_sequence_error(const CTMKR_JAVal &error_response);
     void reset_confirmation_state();
     bool pause_trade_report();
+    void add_last_deals(CTMKR_JAVal* tmkr_payload);
+    void drop_last_deals();
 };
 
 #include "CSDKContext.mqh"
@@ -106,6 +112,7 @@ CTMKR_HeartbeatManager::CTMKR_HeartbeatManager(CTMKR_Context* context)
     m_pending_heartbeat_data = NULL;
     m_waiting_for_confirmation = false;
     m_report_trades = false;
+    m_deals_at_end = false;
     m_deals_since = 0;
     m_started_tick = 0;
 }
@@ -318,17 +325,15 @@ CTMKR_JAVal* CTMKR_HeartbeatManager::build_heartbeat_payload()
 }
 
 //+------------------------------------------------------------------+
-//| Add the robot's new deals and its open positions to a heartbeat.  |
-//| An empty array says there are none. A robot whose magic number is |
-//| 0 reports nothing: its trades cannot be told from the customer's. |
-//| Neither does one whose terminal has had no quote yet: there is no |
-//| trade server time then, and an empty list would say all is closed.|
+//| A robot whose magic number is 0 reports nothing: its trades       |
+//| cannot be told from the customer's. Neither does one whose        |
+//| terminal has had no quote yet: there is no trade server time      |
+//| then, and an empty list would say all is closed.                  |
 //+------------------------------------------------------------------+
-void CTMKR_HeartbeatManager::add_trades(CTMKR_JAVal* tmkr_payload)
+bool CTMKR_HeartbeatManager::can_report_trades()
 {
-    long tmkr_magic = m_context.session_manager.get_magic_number();
     datetime tmkr_now = TimeCurrent();
-    if(tmkr_magic == 0 || tmkr_now < TMKR_FIRST_SERVER_TIME) return;
+    if(m_context.session_manager.get_magic_number() == 0 || tmkr_now < TMKR_FIRST_SERVER_TIME) return false;
 
     if(m_deals_since == 0)
     {
@@ -336,12 +341,34 @@ void CTMKR_HeartbeatManager::add_trades(CTMKR_JAVal* tmkr_payload)
         // Started before the first quote: this session is as old as the tick counter says.
         if(m_deals_since < TMKR_FIRST_SERVER_TIME) m_deals_since = tmkr_now - TMR_SecondsSince(m_started_tick);
     }
+    return true;
+}
+
+//+------------------------------------------------------------------+
+//| Add the deals the server has not stored yet, the lowest tickets   |
+//| first. tmkr_sent receives their tickets.                          |
+//+------------------------------------------------------------------+
+void CTMKR_HeartbeatManager::add_deals(CTMKR_JAVal* tmkr_payload, long &tmkr_sent[], bool tmkr_even_none)
+{
     CTMKR_JAVal* tmkr_deals = m_context.data_collector.collect_new_deals(
-        tmkr_magic, m_deals_since, m_stored_deals, TMKR_MAX_DEALS_PER_HEARTBEAT, m_sent_deals);
-    if(CheckPointer(tmkr_deals) != POINTER_INVALID) tmkr_payload.Add("deals", tmkr_deals);
+        m_context.session_manager.get_magic_number(), m_deals_since, m_stored_deals,
+        TMKR_MAX_DEALS_PER_HEARTBEAT, tmkr_sent);
+    if(CheckPointer(tmkr_deals) == POINTER_INVALID) return;
+    if(tmkr_even_none || ArraySize(tmkr_sent) > 0) tmkr_payload.Add("deals", tmkr_deals);
+    else delete tmkr_deals;
+}
+
+//+------------------------------------------------------------------+
+//| Add the robot's new deals and its open positions to a heartbeat.  |
+//| An empty array says there are none.                               |
+//+------------------------------------------------------------------+
+void CTMKR_HeartbeatManager::add_trades(CTMKR_JAVal* tmkr_payload)
+{
+    if(!can_report_trades()) return;
+    add_deals(tmkr_payload, m_sent_deals, true);
 
     CTMKR_JAVal* tmkr_positions = m_context.data_collector.collect_open_positions(
-        tmkr_magic, TMKR_MAX_POSITIONS_PER_HEARTBEAT);
+        m_context.session_manager.get_magic_number(), TMKR_MAX_POSITIONS_PER_HEARTBEAT);
     if(CheckPointer(tmkr_positions) != POINTER_INVALID) tmkr_payload.Add("positions", tmkr_positions);
 }
 
@@ -384,6 +411,8 @@ void CTMKR_HeartbeatManager::process_heartbeat_response(const CTMKR_JAVal &respo
         string tmkr_status = status_node.get_string();
         if(tmkr_status == "termination_requested")
         {
+            if(m_context.is_robot()) read_telemetry(response);   // the last answer decides what the end carries
+
             string tmkr_reason = "Server requested termination";
             CTMKR_JAVal* reason_node = response["termination_reason"];
             if(CheckPointer(reason_node) != POINTER_INVALID)
@@ -461,6 +490,7 @@ void CTMKR_HeartbeatManager::process_heartbeat_response(const CTMKR_JAVal &respo
 void CTMKR_HeartbeatManager::read_telemetry(const CTMKR_JAVal &tmkr_answer)
 {
     bool tmkr_report = false;
+    bool tmkr_at_end = false;
     long tmkr_acknowledged = 0;
     CTMKR_JAVal* tmkr_telemetry = tmkr_answer["telemetry"];
     if(CheckPointer(tmkr_telemetry) != POINTER_INVALID)
@@ -468,6 +498,10 @@ void CTMKR_HeartbeatManager::read_telemetry(const CTMKR_JAVal &tmkr_answer)
         CTMKR_JAVal* tmkr_switch = tmkr_telemetry["deals"];
         if(CheckPointer(tmkr_switch) != POINTER_INVALID && tmkr_switch.get_type() == TMKR_JA_BOOL)
             tmkr_report = tmkr_switch.get_bool();
+
+        tmkr_switch = tmkr_telemetry["deals_at_end"];
+        if(CheckPointer(tmkr_switch) != POINTER_INVALID && tmkr_switch.get_type() == TMKR_JA_BOOL)
+            tmkr_at_end = tmkr_switch.get_bool();
 
         CTMKR_JAVal* tmkr_ticket = tmkr_telemetry["acknowledged_ticket"];
         if(CheckPointer(tmkr_ticket) != POINTER_INVALID)
@@ -491,6 +525,7 @@ void CTMKR_HeartbeatManager::read_telemetry(const CTMKR_JAVal &tmkr_answer)
     if(tmkr_report != m_report_trades && SDKShouldLogInfo())
         Print("SDK Info: Trade report turned ", (tmkr_report ? "on" : "off"), " by the server");
     m_report_trades = tmkr_report;
+    m_deals_at_end = tmkr_report && tmkr_at_end;
 }
 
 //+------------------------------------------------------------------+
@@ -588,6 +623,26 @@ bool CTMKR_HeartbeatManager::pause_trade_report()
     ArrayResize(m_sent_deals, 0);   // not acknowledged: the next trade report sends them again
     return true;
 }
+
+//+------------------------------------------------------------------+
+//| The session ends. The deals that the server has not stored go     |
+//| with the end when its last answer said that it takes them there:  |
+//| `telemetry: { "deals": true, "deals_at_end": true }`. Nothing is  |
+//| added when there are none. A heartbeat that failed does not stop  |
+//| them, as it stops the report: only an answer of the server does.  |
+//+------------------------------------------------------------------+
+void CTMKR_HeartbeatManager::add_last_deals(CTMKR_JAVal* tmkr_payload)
+{
+    if(!m_deals_at_end || !can_report_trades()) return;
+    long tmkr_sent[];
+    add_deals(tmkr_payload, tmkr_sent, false);
+}
+
+//+------------------------------------------------------------------+
+//| The server refused an end. It may be for the deals, and the       |
+//| session has to end all the same: the next try goes without them.  |
+//+------------------------------------------------------------------+
+void CTMKR_HeartbeatManager::drop_last_deals() { m_deals_at_end = false; }
 
 #endif
 //+------------------------------------------------------------------+

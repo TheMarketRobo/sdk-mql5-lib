@@ -481,7 +481,7 @@
  * The most deals and open positions one heartbeat carries while the server asks for the robot's
  * trades (`telemetry.deals`, since v1.6.0). Further deals follow in the next heartbeats; further
  * positions are left out, so a list of exactly this length may be cut short. The two together keep
- * the request under 64 KB.
+ * the request under 64 KB. The end of a session carries as many deals at most, and no positions.
  */
 #define TMKR_MAX_DEALS_PER_HEARTBEAT 50
 #define TMKR_MAX_POSITIONS_PER_HEARTBEAT 200

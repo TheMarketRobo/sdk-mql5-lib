@@ -13,6 +13,9 @@
 #   - at most 50 deals a beat, each one sent again until the server acknowledges it, across lost
 #     answers, failed beats, a changed switch and MetaTrader 4's out-of-order tickets;
 #   - a beat with trades that fails goes out again without them, and a session never ends over it;
+#   - with `telemetry.deals_at_end: true` as well, POST /robot/end carries the deals no beat brings any
+#     more, also those a lost beat left behind; without it, that request is what it always was; and an
+#     end the server refuses goes out again without them;
 #   - without its two arrays, every request of a session with the report on is the one it sends with
 #     the report off: the same random trades, change requests, refusals and lost answers, run twice;
 #   - the totals of POST /robot/end, against sums worked out by hand;

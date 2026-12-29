@@ -54,7 +54,8 @@ private:
     string text_at(CTMKR_JAVal* body, string tmkr_key) const;
     bool   refresh_can_succeed(int http_status, string tmkr_problem) const;
     void   refresh_failed(int http_status, string tmkr_message, string tmkr_body);
-    int    post_end(string tmkr_token, ENUM_TMKR_END_REASON tmkr_reason, CTMKR_FinalStats* final_stats, string &tmkr_message);
+    int    post_end(string tmkr_token, ENUM_TMKR_END_REASON tmkr_reason, CTMKR_FinalStats* final_stats,
+                    bool tmkr_with_deals, string &tmkr_message);
 
 public:
     CTMKR_SessionManager(string api_key, string robot_version_uuid, long magic_number, CTMKR_Context* context);
@@ -584,16 +585,18 @@ bool CTMKR_SessionManager::start_session()
 }
 
 //+------------------------------------------------------------------+
-//| POST /robot/end {reason, final_stats}                             |
+//| POST /robot/end {reason, final_stats, deals}                      |
 //| (aws contracts/api/robot/components/robot-end.yaml). `reason` is  |
 //| one of the contract's six values; the detail rides in             |
 //| final_stats.shutdown_reason. The token names the session, so no   |
 //| session_id is sent (SDK <= 1.4.4 sent one the server never read). |
+//| `deals` is there only for a robot whose server takes its last     |
+//| deals this way: see CTMKR_HeartbeatManager::add_last_deals().     |
 //| Returns the server's answer, 200 when it ended the session and 0  |
 //| when there is none, and says so in tmkr_message.                  |
 //+------------------------------------------------------------------+
 int CTMKR_SessionManager::post_end(string tmkr_token, ENUM_TMKR_END_REASON tmkr_reason, CTMKR_FinalStats* final_stats,
-                                   string &tmkr_message)
+                                   bool tmkr_with_deals, string &tmkr_message)
 {
     tmkr_message = "End session failed. No HTTP response.";   // nor a request, when there is no memory for one
     CTMKR_JAVal* payload = new CTMKR_JAVal(TMKR_JA_OBJECT);
@@ -608,6 +611,7 @@ int CTMKR_SessionManager::post_end(string tmkr_token, ENUM_TMKR_END_REASON tmkr_
     {
         payload.Add("final_stats", final_stats.to_json());
     }
+    if(tmkr_with_deals) m_context.heartbeat_manager.add_last_deals(payload);
 
     string payload_str = payload.to_string();
     CTMKR_HttpResponse* response = m_context.http_service.post("/robot/end", tmkr_token, payload_str);
@@ -638,7 +642,7 @@ void CTMKR_SessionManager::end_saved_session(string tmkr_token, long tmkr_expira
     CTMKR_FinalStats tmkr_stats;
     tmkr_stats.set_shutdown_reason(tmkr_why);
     string tmkr_message = "";
-    if(post_end(tmkr_token, TMKR_END_NORMAL_SHUTDOWN, GetPointer(tmkr_stats), tmkr_message) == 200)
+    if(post_end(tmkr_token, TMKR_END_NORMAL_SHUTDOWN, GetPointer(tmkr_stats), false, tmkr_message) == 200)
     {
         if(SDKShouldLogInfo()) Print("SDK Info: Saved session: ", tmkr_message);
     }
@@ -667,8 +671,9 @@ bool CTMKR_SessionManager::end_session(ENUM_TMKR_END_REASON tmkr_reason, CTMKR_F
     TMKRFireTerminationStartEvent(0, start_event);
     
     string tmkr_message = "";
-    int  tmkr_answer = post_end(m_context.token_manager.get_token(), tmkr_reason, final_stats, tmkr_message);
+    int  tmkr_answer = post_end(m_context.token_manager.get_token(), tmkr_reason, final_stats, m_context.is_robot(), tmkr_message);
     bool success = (tmkr_answer == 200);
+    if(tmkr_answer >= 400) m_context.heartbeat_manager.drop_last_deals();
     if(success)
     {
         m_is_active = false;

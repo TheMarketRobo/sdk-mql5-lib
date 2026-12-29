@@ -120,7 +120,8 @@ test of the backend's repository reads them by name. The wrapper's required
 into C++, `terminal.hpp` stands in for the terminal, and `deal-reporting.cpp` drives a robot against a
 test server in both dialects. It holds that a heartbeat without the server's switch is v1.5.0's, byte
 for byte, that with it every deal of the robot, and no other trade, is sent until the server
-acknowledges it, and that the trades change nothing else the robot sends. It takes about fifteen
+acknowledges it, that the last ones go with the end of the session only when the server says it takes
+them there, and that the trades change nothing else the robot sends. It takes about fifteen
 seconds and needs `clang++` and `python3` (without them: NOTE).
 When the SDK starts to use a terminal function the simulator lacks, `clang++` names it: add it to
 `terminal.hpp`.

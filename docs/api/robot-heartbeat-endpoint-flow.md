@@ -334,7 +334,8 @@ The server validates sequence numbers to prevent replay attacks:
   },
   "telemetry": {
     "deals": true,
-    "acknowledged_ticket": "123456789"
+    "acknowledged_ticket": "123456789",
+    "deals_at_end": true
   }
 }
 ```
@@ -356,12 +357,13 @@ The server validates sequence numbers to prevent replay attacks:
 
 #### Trade Report (Robots only)
 Since SDK v1.6.0; Indicators ignore it. A server that does not know it leaves it out, and the robot lists no trades.
-- **`telemetry.deals`**: `true` asks the robot to list its trades, from the next heartbeat on. Every 200 answer decides again: absent, `false` or any other value stops the list. An answer that ends the session is not read for it. When an answer asks again, the deals made in the meantime are sent too.
+- **`telemetry.deals`**: `true` asks the robot to list its trades, from the next heartbeat on. Every 200 answer decides again: absent, `false` or any other value stops the list. When an answer asks again, the deals made in the meantime are sent too.
 - **`telemetry.acknowledged_ticket`** (a string, or a number below 2^53): the server now holds every deal of this request up to this ticket. The SDK does not send those again; it sends the ones above it again. It covers only the deals of this request. Leave it out when none was stored. A larger number is ignored, because JSON numbers are not exact there.
+- **`telemetry.deals_at_end`**: `true`, beside `"deals": true`, says that `/robot/end` takes `deals` too. The robot then sends its last ones with the end of the session ([The Last Deals](robot-end-endpoint-flow.md#the-last-deals-robots-only)). A server that does not know it leaves it out.
 
 A heartbeat that fails with trades in it goes out again without them, and the list stays off until an answer asks for it again. It counts as one failed try, and one failed try never ends the session, whatever the limit is, so a server that refuses the trades does not cost the robot its session. After a 409 the same heartbeat goes out again whole, with its trades. Apart from the two arrays, a robot sends exactly what it sends with the list off.
 
-At the end of a session, a deal made after the last heartbeat is not listed, nor is one that was still waiting behind the 50 of a heartbeat. The `final_stats` of `/robot/end` count them all. For a robot that makes more than 50 deals between two heartbeats, answer with a shorter `heartbeat_interval_seconds`.
+At the end of a session, a deal made after the last heartbeat, or one that was still waiting behind the 50 of a heartbeat, arrives only with `/robot/end`, and only at a server that says `deals_at_end`. The `final_stats` of `/robot/end` count them all. For a robot that makes more than 50 deals between two heartbeats, answer with a shorter `heartbeat_interval_seconds`.
 
 ## Error Scenarios
 

@@ -101,6 +101,8 @@ static std::string telemetry;                 // what its ordinary answers carry
 static std::vector<Reply> next_replies;       // heartbeat answers to give before the ordinary ones
 static std::string on(const std::string &ticket = "")   // "report", and the ticket it acknowledges
 { return ",\"telemetry\":{\"deals\":true" + (ticket.empty() ? "" : ",\"acknowledged_ticket\":" + ticket) + "}"; }
+static std::string to_the_end(const std::string &ticket = "")   // the same, and it takes the last deals with the end
+{ const std::string t = on(ticket); return t.substr(0, t.size() - 1) + ",\"deals_at_end\":true}"; }
 static const std::string CHANGES =                // it asks for a new input and a symbol switched off
     ",\"robot_config_change_request\":{\"id\":\"7\",\"request\":[{\"field_name\":\"lots\",\"new_value\":2}],"
     "\"created_at\":\"2025-12-21T10:00:00.000Z\"},\"session_symbols_change_request\":{\"id\":\"8\",\"request\":["
@@ -158,9 +160,9 @@ static std::vector<long> tickets(const std::string &list)
         found.push_back(std::atol(&list[at + 11]));
     return found;
 }
-static std::string sent(const char *key = "deals")   // the tickets of the last heartbeat
+static std::string sent(const char *key = "deals", const std::string &body = last_body())   // the tickets of the last heartbeat
 {
-    std::string list = rows(key), out;
+    std::string list = rows(key, body), out;
     if(list == "absent") return list;
     for(long t : tickets(list)) out += (out.empty() ? "" : ",") + std::to_string(t);
     return out;
@@ -200,7 +202,15 @@ static std::string fields(const std::string &body = last_body())   // the names 
     return out;
 }
 static const std::string PLAIN = "sequence,timestamp,dynamic_data", REPORTING = PLAIN + ",deals,positions",
-                         WITH_RESULTS = PLAIN + ",config_change_results,symbols_change_results,deals,positions";
+                         WITH_RESULTS = PLAIN + ",config_change_results,symbols_change_results,deals,positions",
+                         END = "reason,final_stats", END_WITH_DEALS = END + ",deals";
+static std::string ends()   // every /robot/end so far: its top-level names, and the tickets it carries
+{
+    std::string out;
+    for(const auto &request : terminal.requests)
+        if(request.path == "/robot/end") out += (out.empty() ? "" : " | ") + fields(request.body) + " " + sent("deals", request.body);
+    return out;
+}
 
 //--- the scenarios -------------------------------------------------------------------------------
 static void silent_without_the_switch()
@@ -648,6 +658,156 @@ static void the_ends()
     deinit(tested, REASON_REMOVE);
     expect(terminal.requests.empty() && terminal.history_reads == 0, "no request, no history");
 }
+static void the_last_deals()   // those that no heartbeat brings any more go with the end, when the server takes them there
+{
+    begin("the last deals", to_the_end());
+    {
+        Robot robot;
+        robot.on_init("key"_s, MAGIC);
+        close_trade(1);
+        beat(robot);
+        const std::string row = rows("deals");
+        expect_eq(fields(), REPORTING, "a heartbeat is what it was");
+        close_trade(2);
+        open_trade(3);
+        robot.stop();
+        expect_eq(ends(), END_WITH_DEALS + " 1,2", "the one that was not acknowledged, and the one since");
+        expect(rows("deals", last_body("/robot/end")).find(row.substr(0, row.size() - 1) + ",{\"ticket\":\"2\",") == 0,
+               "a deal is written as in a heartbeat:\n        " + row + "\n        " + last_body("/robot/end"));
+    }
+    begin("the last deals, some of them stored", to_the_end("\"1\""));
+    {
+        Robot robot;
+        robot.on_init("key"_s, MAGIC);
+        close_trade(1);
+        beat(robot);
+        close_trade(2);
+        robot.stop();
+        expect_eq(ends(), END_WITH_DEALS + " 2", "only the one the server does not hold");
+    }
+    begin("the last deals, all of them stored", to_the_end("\"1\""));
+    {
+        Robot robot;
+        robot.on_init("key"_s, MAGIC);
+        close_trade(1);
+        beat(robot);
+        robot.stop();
+        expect_eq(ends(), END + " absent", "there is nothing to add");
+    }
+    begin("more last deals than one request carries", to_the_end());
+    {
+        Robot robot;
+        robot.on_init("key"_s, MAGIC);
+        for(long t = 60; t > 0; t--) close_trade(t);
+        robot.stop();
+        expect_eq(ends(), END_WITH_DEALS + " " + range(1, 50), "the lowest tickets, in order");
+    }
+    for(const std::string t : {std::string(), on(), std::string(",\"telemetry\":{\"deals_at_end\":true}"),
+                               std::string(",\"telemetry\":{\"deals\":false,\"deals_at_end\":true}"),
+                               std::string(",\"telemetry\":{\"deals\":true,\"deals_at_end\":false}"),
+                               std::string(",\"telemetry\":{\"deals\":true,\"deals_at_end\":\"true\"}"),
+                               std::string(",\"telemetry\":{\"deals\":true,\"deals_at_end\":1}")})
+    {
+        begin("a server that does not take deals with the end: " + t, to_the_end());
+        Robot robot;
+        robot.on_init("key"_s, MAGIC);
+        telemetry = t;                   // the last answer decides, not the first
+        beat(robot);
+        close_trade(1);
+        robot.stop();
+        expect_eq(ends(), END + " absent", "the end is what it always was");
+    }
+    begin("a robot without a magic number ends", to_the_end());
+    {
+        Robot nameless;
+        nameless.on_init("key"_s, 0);
+        close_trade(1, 0);
+        nameless.stop();
+        expect_eq(ends(), END + " absent", "its trades cannot be told from the customer's");
+    }
+    for(bool quote : {false, true})
+    {
+        begin(quote ? "a session that gets its first quote at its end" : "a session that never had a quote", to_the_end());
+        const long start = terminal.server_time;
+        close_trade(1);
+        terminal.server_time = 0;
+        Robot robot;
+        robot.on_init("key"_s, MAGIC);
+        terminal.ticks += 30000; terminal.local_time += 30;
+        if(quote) { terminal.server_time = start + 40; close_trade(2); }
+        robot.stop();
+        expect_eq(ends(), quote ? END_WITH_DEALS + " 2" : END + " absent",
+                  quote ? "the deals since the start" : "nothing can be said about trades");
+    }
+
+    //--- the answer that ends the session is the last one, so it decides ----------------------------------------
+    const std::string over = "{\"status\":\"termination_requested\",\"termination_reason\":\"by a person\"";
+    begin("ended by the server, which holds the first fifty", to_the_end());
+    {
+        Robot robot;
+        robot.on_init("key"_s, MAGIC);
+        for(long t = 1; t <= 60; t++) close_trade(t);
+        next_replies = {Reply{200, over + to_the_end("\"50\"") + "}"}};
+        beat(robot);
+        expect_eq(sent() + " / " + ends(), range(1, 50) + " / " + END_WITH_DEALS + " " + range(51, 60), "the end brings the rest");
+    }
+    for(const std::string t : {std::string(), std::string(",\"telemetry\":{\"deals\":false}"), on()})
+    {
+        begin("ended by the server, which takes no more deals: " + t, to_the_end());
+        Robot robot;
+        robot.on_init("key"_s, MAGIC);
+        close_trade(1);
+        next_replies = {Reply{200, over + t + "}"}};
+        beat(robot);
+        expect_eq(ends(), END + " absent", "the switch was turned off in the same answer");
+    }
+
+    //--- requests that fail ------------------------------------------------------------------------------------
+    begin("the last deals after a heartbeat that failed", to_the_end());
+    {
+        Robot robot;
+        robot.on_init("key"_s, MAGIC);
+        close_trade(1);
+        next_replies = {Reply{503, "{}"}};
+        beat(robot);
+        robot.stop();
+        expect_eq(ends(), END_WITH_DEALS + " 1", "no answer has turned the report off");
+    }
+    static std::vector<int> end_codes;
+    auto end_with = [](std::vector<int> codes) {
+        end_codes = codes;
+        terminal.server = [](const std::string &path, const std::string &body) -> Reply {
+            if(path != "/robot/end" || end_codes.empty()) return answer(path, body);
+            const int code = end_codes.front();
+            end_codes.erase(end_codes.begin());
+            return {code, "{}"};
+        };
+    };
+    for(int code : {400, 413, 422, 500, 503})
+    {
+        begin("an end refused with its deals, " + std::to_string(code), to_the_end());
+        Robot robot;
+        robot.on_init("key"_s, MAGIC);
+        close_trade(1);
+        end_with({code, 200});
+        robot.stop();
+        const std::string refused = last_body("/robot/end");
+        beat(robot, 1);
+        expect_eq(ends(), END_WITH_DEALS + " 1 | " + END + " absent", "it is sent again without them");
+        expect_eq(last_body("/robot/end"), without_trades(refused), "and is the same otherwise");
+        expect(terminal.removed == 1, "the robot leaves the chart");
+    }
+    begin("an end without an answer", to_the_end());
+    {
+        Robot robot;
+        robot.on_init("key"_s, MAGIC);
+        close_trade(1);
+        end_with({-1, 200});
+        robot.stop();
+        beat(robot, 1);
+        expect_eq(ends(), END_WITH_DEALS + " 1 | " + END_WITH_DEALS + " 1", "that says nothing about the deals: they go again");
+    }
+}
 static size_t the_largest_body()
 {
     begin("the largest body", on());
@@ -704,7 +864,7 @@ static void every_deal_arrives(unsigned long seed)
         }
         if(fault == 2) return {-1, ""};                       // stored, and the answer lost
         if(!calm && pick(0, 5) == 0) allowed = !allowed;
-        return {200, "{\"status\":\"success\"" + (allowed ? on(top.empty() ? "" : "\"" + top + "\"") : "") + "}"};
+        return {200, "{\"status\":\"success\"" + (allowed ? to_the_end(top.empty() ? "" : "\"" + top + "\"") : "") + "}"};
     };
     Robot robot;
     robot.set_max_heartbeat_failure_intervals(1000);
@@ -723,14 +883,24 @@ static void every_deal_arrives(unsigned long seed)
     }
     calm = allowed = true;
     for(size_t n = own.size() / 50 + 4; n > 0; n--) beat(robot);
-    std::set<long> held;
-    for(auto &row : stored) held.insert(row.first);
-    expect(held == own, "the server holds " + std::to_string(held.size()) + " deals of " + std::to_string(own.size()));
+    auto all_held = [&](const std::string &when) {
+        std::set<long> held;
+        for(auto &row : stored) held.insert(row.first);
+        expect(held == own, when + " the server holds " + std::to_string(held.size()) + " deals of " + std::to_string(own.size()));
+    };
+    all_held("in the end");
     expect_eq(sent(), "", "nothing left to send");
+    for(long k = pick(0, 50); k > 0; k--)   // the last trades, which no heartbeat brings
+    {
+        long ticket = pick(1, 100000);
+        if(used.insert(ticket).second) { close_trade(ticket); own.insert(ticket); }
+    }
+    robot.stop();
+    all_held("after the end");
 }
 // What a robot sends in a session of trades, change requests, refusals and lost answers. The seed decides all of
 // it. Whether the report is on decides nothing: the requests are logged without their trades.
-static long reports = 0;
+static long reports = 0, last_ones = 0;
 static std::vector<std::string> a_session(unsigned long seed, bool report)
 {
     std::mt19937_64 r(seed);
@@ -741,7 +911,8 @@ static std::vector<std::string> a_session(unsigned long seed, bool report)
     bool asking = false;      // it asks for changes until it has their results
     terminal.server = [&](const std::string &path, const std::string &body) -> Reply {
         log.push_back(path + " " + without_trades(body));
-        if(path == "/robot/start") return started(report ? on() : "");
+        if(path == "/robot/start") return started(report ? to_the_end() : "");
+        if(path == "/robot/end") last_ones += rows("deals", body) != "absent";
         if(path != "/robot/heartbeat") return {200, "{}"};
         reports += rows("deals", body) != "absent";
         const int refusals[] = {-1, 400, 401, 413, 422, 429, 500, 503};
@@ -755,7 +926,7 @@ static std::vector<std::string> a_session(unsigned long seed, bool report)
         if(fault == 9) return {-1, ""};      // taken, and the answer lost
         const std::vector<long> held = tickets(rows("deals", body));
         return {200, "{\"status\":\"success\",\"heartbeat_interval_seconds\":" + std::to_string(seconds) + (asking ? CHANGES : "") +
-                     (!report ? "" : held.empty() ? on() : on("\"" + std::to_string(held.back()) + "\"")) + "}"};
+                     (!report ? "" : held.empty() ? to_the_end() : to_the_end("\"" + std::to_string(held.back()) + "\"")) + "}"};
     };
     Robot robot;
     robot.set_max_heartbeat_failure_intervals((int)pick(2, 6));
@@ -795,12 +966,14 @@ int main(int argc, char **argv)
     a_change_is_made_once();
     the_totals();
     the_ends();
+    the_last_deals();
     size_t largest = the_largest_body();
     const long sessions = argc > 1 ? std::atol(argv[1]) : 200;
     for(long seed = 1; seed <= sessions; seed++) every_deal_arrives((unsigned long)seed);
     for(long seed = 1; seed <= sessions; seed++) the_report_changes_nothing_else((unsigned long)seed);
     scenario = "every scenario";
     expect(reports >= 10 * sessions, "the compared sessions reported trades only " + std::to_string(reports) + " times");
+    expect(last_ones >= sessions / 4, "the compared sessions ended with deals only " + std::to_string(last_ones) + " times");
     expect(!terminal.comment_read, "a comment was read");
     expect(heap().alive.empty(), std::to_string(heap().alive.size()) + " objects never deleted");
     std::printf("%d failures; %ld random sessions, and as many run twice; the largest heartbeat is %zu bytes\n", failures, sessions, largest);

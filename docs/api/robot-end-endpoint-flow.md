@@ -26,7 +26,8 @@ This document provides a comprehensive explanation of the `/end` endpoint flow f
 ### Request Body Structure
 
 The body is the contract's `RobotEndRequest` (aws `contracts/api/robot/components/robot-end.yaml`):
-**reason** and **final_stats**. The bearer token names the session, so no `session_id` is sent
+**reason** and **final_stats**, and for a server that asks for them the robot's last
+[**deals**](#the-last-deals-robots-only). The bearer token names the session, so no `session_id` is sent
 (SDK ≤ 1.4.4 sent one, and the server never read it).
 
 ```json
@@ -88,6 +89,33 @@ the robot's magic number, at or after the session started (server time, recorded
   history, or a custom period), so on MT4 an order outside that period is not in the report. Set the
   tab to cover the session when the counts matter. MQL5 selects the session's deals by time
   (`HistorySelect`) and has no such limit.
+
+### The Last Deals (Robots only)
+
+The deals that a Robot made since its last heartbeat, and those that were still waiting behind the 50 of a
+heartbeat, can go with the end of its session. The server says that it takes them there: `"deals_at_end": true` beside
+`"deals": true` in the `telemetry` of an answer. The last answer decides, the one that ends the session included; without
+the two, the end carries no `deals` and the SDK does not look for any.
+
+```json
+{
+  "reason": "user_request",
+  "final_stats": { "total_trades": 26, "shutdown_reason": "Stopped by the customer" },
+  "deals": [
+    { "ticket": "123456790", "time": "2024-01-15T14:29:41", "symbol": "EURUSD", "type": "sell", "entry": "out",
+      "volume": 0.1, "price": 1.0871, "commission": -0.35, "swap": 0, "fee": 0, "profit": 12.5,
+      "position_id": "123456701", "reason": "tp" }
+  ]
+}
+```
+
+- **`deals`**: the deals of this session that the server has not acknowledged, lowest ticket first, at most 50, with the fields
+  they have in a [heartbeat](robot-heartbeat-endpoint-flow.md#trades-expert-advisors-only). The key is absent when there are none.
+- **Count a deal once for each session and ticket.** A deal of a heartbeat whose answer was lost is sent again here.
+- **An end that the server refuses** goes out a second time without them, because the session has to end all the same. After an
+  end without an answer the second one carries them again.
+- A Robot that MetaTrader stops sends no end, so its last deals do not arrive: see
+  [A Robot That MetaTrader Stops](#a-robot-that-metatrader-stops).
 
 ## Server Processing Flow
 
@@ -308,6 +336,7 @@ The SDK coordinates termination across all communication layers:
 
 3. **End Request**
    - Build payload: **reason** (one of the contract's six values) and **final_stats** (CFinalStats: total_trades, winning_trades, losing_trades, total_pnl, max_drawdown, session_duration_minutes, last_error, shutdown_reason); no session_id
+   - For a Robot, while the server asks for them there: the [last deals](#the-last-deals-robots-only)
    - POST to **`/robot/end`** (relative to `TMKR_API_BASE_URL`) with Bearer token
 
 4. **Post-Response**

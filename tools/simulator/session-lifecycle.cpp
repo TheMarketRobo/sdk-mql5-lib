@@ -369,6 +369,20 @@ CASE(a_clean_end_closes_the_session)
     expect(terminal.files.empty(), "no file stays behind");
     expect(terminal.alerts.empty(), "the customer sees no alert");
 }
+CASE(an_indicator_sends_no_trades_whatever_the_server_says)   // it places none; a robot's are in deal-reporting.cpp
+{
+    const std::string asks = "\"telemetry\":{\"deals\":true,\"deals_at_end\":true}";
+    attach_indicator();
+    server.next("/robot/heartbeat", Reply{200, "{\"status\":\"success\"," + asks + "}"});
+    run(90);
+    expect_eq(times("/robot/heartbeat"), "1,61", "the server asked, and a heartbeat followed");
+    expect_eq(said("/robot/heartbeat", "deals") + " " + said("/robot/heartbeat", "positions"), "absent,absent absent,absent",
+              "none of them carries any");
+    server.next("/robot/heartbeat", Reply{200, "{\"status\":\"termination_requested\"," + asks + "}"});
+    run(60);
+    expect_eq(times("/robot/end"), "121", "it asked again, and ended the session");
+    expect_eq(said("/robot/end", "deals"), "absent", "nor does its end");
+}
 static void stopped_by_the_terminal(const std::function<void()> &stop)
 {
     attach_robot();
